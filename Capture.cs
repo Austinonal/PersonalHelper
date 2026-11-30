@@ -18,7 +18,7 @@ static class Capture {
     public static async Task<string> Transcribe(){
         string file=Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString("N")+".wav");
         try{
-            try{Audio("save nocturnemic \""+file+"\"");}finally{Close();}
+            try{Audio("stop nocturnemic");Audio("save nocturnemic \""+file+"\"");}finally{Close();}
             using(var form=new MultipartFormDataContent()){
                 var bytes=new ByteArrayContent(File.ReadAllBytes(file));bytes.Headers.ContentType=new System.Net.Http.Headers.MediaTypeHeaderValue("audio/wav");
                 form.Add(bytes,"file","speech.wav");form.Add(new StringContent("th"),"language");form.Add(new StringContent("json"),"response_format");
@@ -37,3 +37,4 @@ static class Capture {
         }
     }
 }
+
