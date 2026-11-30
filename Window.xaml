@@ -4,13 +4,13 @@
   <Style TargetType="TextBox"><Setter Property="Foreground" Value="White"/><Setter Property="Background" Value="#1D2132"/><Setter Property="BorderBrush" Value="#4B526B"/><Setter Property="Padding" Value="8,6"/><Setter Property="CaretBrush" Value="White"/><Setter Property="Margin" Value="3"/></Style>
   <Style TargetType="TextBlock"><Setter Property="TextWrapping" Value="Wrap"/><Setter Property="VerticalAlignment" Value="Center"/></Style>
  </Window.Resources>
- <Border Background="#11121B" BorderBrush="#424A62" BorderThickness="1,0,1,1" CornerRadius="0,0,18,18" Padding="9,3,9,8">
+ <Border x:Name="Shell" Background="#11121B" BorderBrush="#424A62" BorderThickness="1,0,1,1" CornerRadius="0,0,18,18" Padding="9,2,9,4">
  <StackPanel><DockPanel>
- <Button x:Name="Menu" DockPanel.Dock="Left" Background="#11121B" ToolTip="เปิดหรือพับแผง" AutomationProperties.Name="เปิดหรือพับแผง"><StackPanel Orientation="Horizontal"><Path Width="23" Height="17" Stretch="Uniform" Fill="#B7D8CD" Data="M0,8 Q10,-1 22,5 Q14,18 0,8 Z M10,5 L8,10 L11,9 Z"/><TextBlock Text="Nocturne" FontFamily="Georgia" FontSize="19" Margin="8,0,0,0"/></StackPanel></Button>
- <Button x:Name="Mic" Content="●  พูด" DockPanel.Dock="Right" Background="#345C9B" ToolTip="พูดกับผู้ช่วย"/><TextBlock x:Name="Mode" Text="MUSE" FontSize="10" Foreground="#B7D8CD" HorizontalAlignment="Center"/></DockPanel>
+ <Button x:Name="Menu" DockPanel.Dock="Left" Background="#11121B" ToolTip="เปิดหรือพับแผง" AutomationProperties.Name="เปิดหรือพับแผง"><StackPanel Orientation="Horizontal"><Canvas x:Name="Eyes" Width="35" Height="18"><Path Fill="#B7D8CD" Data="M1,6 Q7,3 13,10 Q8,17 1,6 Z M21,10 Q27,3 34,6 Q27,17 21,10 Z"/><Path Fill="#11121B" Data="M7,6 L9,8 L8,12 Z M27,6 L28,10 L26,12 Z"/></Canvas><TextBlock x:Name="Brand" Visibility="Collapsed" Text="Nocturne" FontFamily="Georgia" FontSize="19" Margin="8,0,0,0"/></StackPanel></Button>
+ <Button x:Name="Mic" Content="●  พูด" DockPanel.Dock="Right" Background="#345C9B" ToolTip="พูดกับผู้ช่วย"/><TextBlock x:Name="Mode" Text="MUSE" FontSize="12" Foreground="#B7D8CD" HorizontalAlignment="Center"/></DockPanel><ProgressBar x:Name="HudBar" Visibility="Collapsed" Margin="16,0,16,2" Height="3" Maximum="100" Background="#252B47" Foreground="#B7D8CD" BorderThickness="0"/>
  <StackPanel x:Name="Drawer" Visibility="Collapsed" Margin="8,7,8,5">
  <WrapPanel x:Name="Nav"/>
- <Separator Margin="2,7" Background="#353B50"/>
+ <Separator Margin="2,10" Background="#353B50"/>
  <ScrollViewer x:Name="Scroller" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel x:Name="Page" Margin="3"/></ScrollViewer>
  <TextBlock x:Name="Status" Foreground="#CDD2E7" Margin="4,9,4,0"/>
  </StackPanel></StackPanel></Border>

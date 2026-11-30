@@ -19,6 +19,8 @@ public class Entry {
 }
 public class Book {
     public List<Entry> Entries = new List<Entry>();
+    public bool Floating, LevelHud=true, LightHud=true;
+    public long FocusEnd; public int FocusLeft;
     public bool Whisper; public string Model="", Persona="Muse", Client="", Secret="", Refresh="", Voice="";
 }
 public static class Services {
