@@ -81,7 +81,7 @@ class Nocturne {
         if(last!="") answer=Label(last,16);
         Label("ข้อความ");input=Field(draft);input.TextChanged+=(s,e)=>{draft=((TextBox)s).Text;};
         input.KeyDown+=async(s,e)=>{if(e.Key==Key.Enter){e.Handled=true;await Guard(Send);}};
-        var row=Row();Action(row,"ส่ง",Send);Action(row,"หยุดเสียง",()=>{if(speaker!=null && speaker.State==SynthesizerState.Speaking)speaker.SpeakAsyncCancelAll();return Done();});
+        var row=Row();Action(row,"ส่ง",Send);Action(row,"หยุดเสียง",()=>{StopVoice();return Done();});
         Action(row,"สลับบุคลิก",()=>{if(thinking||recording||listener!=null){Hint("รอให้จบรอบสนทนาก่อน");return Done();}book.Persona=book.Persona=="Muse"?"Trickster":"Muse";Services.Save(book);UpdateMode();turns.Clear();last="";Show(tab);return Done();});
                 var context=Row();
         Action(context,screen==null?"แนบภาพจอหลัก":"เอาภาพจอออก",async()=>{
@@ -122,6 +122,7 @@ class Nocturne {
             last=reply;screen=null;includeAgenda=false;if(draft.Trim()==q)draft="";if(tab=="คุย")Show(tab);Hint("ตอบแล้ว");try{Speak(reply);}catch{Hint("แสดงคำตอบแล้ว · ตรวจเสียงอ่านและลำโพงของ Windows");}
         }finally{thinking=false;mic.IsEnabled=true;}
     }
+    void StopVoice(){if(speaker==null)return;try{speaker.SpeakAsyncCancelAll();}catch{speaker=null;}}
     void Speak(string value){
         if(speaker==null)speaker=new SpeechSynthesizer();
         var voices=speaker.GetInstalledVoices().Where(x=>x.Enabled).Select(x=>x.VoiceInfo);
@@ -133,7 +134,7 @@ class Nocturne {
         if(thinking)return;
         tab="คุย";Expand(true);win.Activate();input.Focus();
         if(listener!=null){listener.RecognizeAsyncStop();return;}
-        if(speaker!=null && speaker.State==SynthesizerState.Speaking)speaker.SpeakAsyncCancelAll();
+        StopVoice();
                 if(book.Whisper || recording){
             if(!recording){Capture.Start();recording=true;mic.Content="■  ส่งเสียง";mic.Background=Paint("#873F51");Hint("กำลังอัดเสียง · กดอีกครั้งเพื่อส่ง (สูงสุด 60 วินาที)");return;}
             mic.IsEnabled=false;recording=false;mic.Content="●  พูด";UpdateMode();
@@ -209,6 +210,7 @@ class Nocturne {
         Action(Row(),"ปิดโปรแกรม",()=>{win.Close();return Done();});
     }
 }
+
 
 
 
