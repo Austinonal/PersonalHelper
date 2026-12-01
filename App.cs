@@ -45,6 +45,9 @@ partial class Nocturne {
         var old=Services.Json.Deserialize<Book>("{\"Persona\":\"Trickster\",\"Entries\":[{\"Kind\":\"Journal\",\"Text\":\"old\"}]}");
         if(old.Floating||!old.LevelHud||old.Entries.Single().Text!="old"||old.Persona!="Trickster")throw new Exception("legacy");
         if(old.GeminiModel!="gemini-flash-latest"||old.Keys==null||old.Ollama||old.AutoScreen||old.Mute||old.NoClips)throw new Exception("legacy ai");
+        var day0=new DateTime(2026,12,3);string tone;
+        if(Due("2026-12-01",day0,out tone)!="เลยกำหนด 2 วัน"||tone!="#F87171"||Due("2026-12-03",day0,out tone)!="วันนี้"||Due("2026-12-04",day0,out tone)!="พรุ่งนี้")throw new Exception("due");
+        if(Streak(new[]{"2026-12-03","2026-12-02","2026-12-01","2026-11-29"},day0)!=3||Streak(new[]{"2026-12-02"},day0)!=1||Streak(new[]{"2026-11-30"},day0)!=0)throw new Exception("streak");
         if(Size(512)!="512 B"||Size(1610612736)!="1.5 GB"||Busy(25,100)!=75||Busy(5,0)!=0)throw new Exception("machine");
         var keys=new List<string>{"AIzaSyA-1234567890abcdefgh"};bool duplicate=false,spaced=false;
         try{Services.CleanKey(" AIzaSyA-1234567890abcdefgh ",keys);}catch{duplicate=true;}
@@ -278,31 +281,106 @@ partial class Nocturne {
         }catch{listener=null;rec.Dispose();throw;}await Done();
     }
     decimal Balance(){return book.Entries.Where(x=>x.Kind=="บัญชี").Sum(x=>x.Amount);}
+    static readonly CultureInfo Thai=CultureInfo.GetCultureInfo("th-TH");
+    static readonly string[] moods={"ดีมาก","ดี","เฉย ๆ","เหนื่อย","แย่"},moodColors={"#4ADE80","#A3E635","#FACC15","#FB923C","#F87171"};
+    DateTime? pickDay; string mood;
+    static DateTime Day(string day){DateTime d;return DateTime.TryParseExact(day,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out d)?d:DateTime.Today;}
+    static string Stamp(DateTime day){return day.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture);}
+    static string Due(string day,DateTime today,out string color){
+        int diff=(int)(Day(day)-today.Date).TotalDays;
+        color=diff<0?"#F87171":diff==0?"#FBBF24":diff==1?"#60A5FA":"#A1A1AA";
+        return diff<0?"เลยกำหนด "+(-diff)+" วัน":diff==0?"วันนี้":diff==1?"พรุ่งนี้":Day(day).ToString(diff<7?"dddd":"d MMM",Thai);
+    }
+    // Consecutive days with an entry, counting back from today (or yesterday if today is still empty).
+    static int Streak(IEnumerable<string> days,DateTime today){
+        var set=new HashSet<string>(days);var d=today.Date;if(!set.Contains(Stamp(d)))d=d.AddDays(-1);
+        int n=0;while(set.Contains(Stamp(d))){n++;d=d.AddDays(-1);}return n;
+    }
+    Border Chip(Panel parent,string text,string color){
+        var tint=(Color)ColorConverter.ConvertFromString(color);tint.A=0x2E;
+        var chip=new Border{CornerRadius=new CornerRadius(9),Padding=new Thickness(8,2,8,3),Margin=new Thickness(0,2,6,2),Background=new SolidColorBrush(tint),HorizontalAlignment=HorizontalAlignment.Left,
+            Child=new TextBlock{Text=text,FontSize=11.5,Foreground=Paint(color),TextWrapping=TextWrapping.NoWrap}};
+        parent.Children.Add(chip);return chip;
+    }
+    void Remove(DockPanel foot,Entry item,string kind){
+        Button remove=null;DispatcherTimer undo=null;
+        remove=Styled(Action(foot,"",()=>{
+            if(remove.Tag==null){remove.Tag=true;remove.Content="แตะอีกครั้งเพื่อลบ";remove.Background=Paint("#B42335");
+                undo=new DispatcherTimer{Interval=TimeSpan.FromSeconds(3)};undo.Tick+=(s,e)=>{undo.Stop();remove.Tag=null;remove.Content=Glyph("",13);remove.ClearValue(Control.BackgroundProperty);};undo.Start();return Done();}
+            undo.Stop();int at=book.Entries.IndexOf(item);book.Entries.RemoveAt(at);
+            try{Services.Save(book);}catch{book.Entries.Insert(at,item);throw;}
+            Show(kind);Hint("ลบแล้ว");return Done();}),"Icon");
+        remove.Content=Glyph("",13);remove.ToolTip="ลบ";remove.MinHeight=28;remove.Margin=new Thickness(0);System.Windows.Automation.AutomationProperties.SetName(remove,"ลบรายการ");
+        DockPanel.SetDock(remove,Dock.Right);
+    }
+    void AskWith(string name,string text,string question){fileName=name;fileText=text.Length>60000?text.Substring(text.Length-60000):text;draft=question;Show("คุย");input.Focus();}
     void Notebook(string kind){
-        bool money=kind=="บัญชี",plan=kind=="Planner";
+        bool money=kind=="บัญชี",plan=kind=="Planner",diary=kind=="Journal";var today=DateTime.Today;
         var entries=book.Entries.Where(x=>x.Kind==kind).Reverse();entries=plan?entries.OrderBy(x=>x.Done).ThenBy(x=>x.Day):entries.OrderByDescending(x=>x.Day);
-        Title(money?"Ledger":kind,(money?"ยอดคงเหลือ   ฿ "+Balance().ToString("N2"):plan?"งานและวันครบกำหนด":"บันทึกส่วนตัว")+"   ·   "+entries.Count()+" รายการ");
-        int form=page.Children.Count;Label(plan?"งานใหม่":money?"ชื่อรายการ":"เขียนบันทึก",16);var note=Field("",!money&&!plan);
-        Label(plan?"วันครบกำหนด":"วันที่");var day=new DatePicker{Foreground=Brushes.White,BorderThickness=new Thickness(0),Language=System.Windows.Markup.XmlLanguage.GetLanguage("th-TH"),SelectedDate=DateTime.Today,Margin=new Thickness(3)};page.Children.Add(day);
+        int count=entries.Count(),done=entries.Count(x=>x.Done),late=plan?entries.Count(x=>!x.Done&&Day(x.Day)<today):0;
+        Title(money?"Ledger":kind,money?"ยอดคงเหลือ   ฿ "+Balance().ToString("N2")+"   ·   "+count+" รายการ"
+            :plan?"เสร็จ "+done+" จาก "+count+(late>0?"   ·   เลยกำหนด "+late:"")
+            :"เขียนติดกัน "+Streak(entries.Select(x=>x.Day),today)+" วัน   ·   "+count+" บันทึก");
+        int form=page.Children.Count;
+        if(plan&&count>0)page.Children.Add(new ProgressBar{Height=5,Maximum=count,Value=done,Foreground=Paint("#4ADE80"),Margin=new Thickness(2,2,2,6)});
+        Label(plan?"งานใหม่":money?"ชื่อรายการ":"วันนี้เป็นยังไงบ้าง",15);
+        if(diary){
+            var feelings=Row();var choices=new List<Button>();
+            for(int i=0;i<moods.Length;i++){
+                string m=moods[i],c=moodColors[i];var face=new StackPanel{Orientation=Orientation.Horizontal};
+                var dot=new TextBlock{Text=mood==m?"✓":"●",Foreground=Paint(c),Margin=new Thickness(0,0,5,0)};face.Children.Add(dot);face.Children.Add(new TextBlock{Text=m});
+                var b=Action(feelings,"",()=>{mood=mood==m?null:m;
+                    for(int k=0;k<choices.Count;k++){bool on=moods[k]==mood;choices[k].Background=Paint(on?"#33333B":"#1C1C21");((TextBlock)((StackPanel)choices[k].Content).Children[0]).Text=on?"✓":"●";}return Done();});
+                b.Content=face;b.Padding=new Thickness(9,4,10,4);if(mood==m)b.Background=Paint("#33333B");choices.Add(b);
+            }
+        }
+        var note=Field("",diary);System.Windows.Automation.AutomationProperties.SetName(note,plan?"งานใหม่":"ข้อความ");
+        DatePicker day=null;
+        if(plan){var quick=Row();foreach(int add in new[]{0,1,7}){int shift=add;Action(quick,shift==0?"วันนี้":shift==1?"พรุ่งนี้":"สัปดาห์หน้า",()=>{day.SelectedDate=today.AddDays(shift);return Done();});}}
+        else Label("วันที่",13,"#A1A1AA");
+        day=new DatePicker{Foreground=Brushes.White,BorderThickness=new Thickness(0),Language=System.Windows.Markup.XmlLanguage.GetLanguage("th-TH"),SelectedDate=pickDay??today,Margin=new Thickness(2)};page.Children.Add(day);pickDay=null;
         TextBox amount=null;ComboBox flow=null;
         if(money){Label("จำนวนเงิน (บาท)");amount=Field("");flow=new ComboBox{ItemsSource=new[]{"รายจ่าย","รายรับ"},SelectedIndex=0,Margin=new Thickness(3)};page.Children.Add(flow);}
-        Action(Row(),"บันทึก",()=>{if(String.IsNullOrWhiteSpace(note.Text)||!day.SelectedDate.HasValue)throw new Exception("กรอกข้อความและวันที่ก่อนบันทึก");
+        Func<Task> save=()=>{if(String.IsNullOrWhiteSpace(note.Text)||!day.SelectedDate.HasValue)throw new Exception("กรอกข้อความและวันที่ก่อนบันทึก");
             decimal value=0;if(money&&(!Decimal.TryParse(amount.Text,NumberStyles.AllowDecimalPoint,CultureInfo.CurrentCulture,out value)||value<=0||value>999999999999m||Decimal.Round(value,2)!=value))throw new Exception("กรอกจำนวนบวก ทศนิยมไม่เกินสองตำแหน่ง");
-            var entry=new Entry{Kind=kind,Text=note.Text.Trim(),Day=day.SelectedDate.Value.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture),Amount=money&&flow.SelectedIndex==0?-value:value};
-            book.Entries.Add(entry);try{Services.Save(book);}catch{book.Entries.Remove(entry);throw;}Show(kind);return Done();}).Background=Paint("#2563EB");
+            var entry=new Entry{Kind=kind,Text=note.Text.Trim(),Day=Stamp(day.SelectedDate.Value),Amount=money&&flow.SelectedIndex==0?-value:value,Mood=diary?mood:null};
+            book.Entries.Add(entry);try{Services.Save(book);}catch{book.Entries.Remove(entry);throw;}mood=null;Show(kind);Hint("บันทึกแล้ว");return Done();};
+        if(plan)note.KeyDown+=async(s,e)=>{if(e.Key==System.Windows.Input.Key.Enter){e.Handled=true;await Guard(save);}};
+        var actions=Row();Action(actions,"บันทึก",save).Background=Paint("#2563EB");
+        if(plan&&count>done)Action(actions,"ให้ AI จัดลำดับ",()=>{
+            AskWith("งานค้าง.txt","วันนี้ "+Stamp(today)+"\n"+String.Join("\n",entries.Where(x=>!x.Done).Select(x=>x.Day+"  "+x.Text)),"ช่วยจัดลำดับงานเหล่านี้ว่าควรทำอะไรก่อน และแบ่งเวลาวันนี้ให้หน่อย");return Done();});
+        if(diary&&count>0)Action(actions,"สรุปสัปดาห์ด้วย AI",()=>{
+            var week=entries.Where(x=>Day(x.Day)>=today.AddDays(-6)).OrderBy(x=>x.Day).Select(x=>x.Day+(x.Mood!=null?" ("+x.Mood+")":"")+"\n"+x.Text).ToList();
+            if(week.Count==0)throw new Exception("ยังไม่มีบันทึกใน 7 วันที่ผ่านมา");
+            AskWith("บันทึก 7 วัน.txt",String.Join("\n\n",week),"ช่วยสรุปบันทึก 7 วันที่ผ่านมา อารมณ์โดยรวม สิ่งที่ทำได้ดี และสิ่งที่ควรดูแลตัวเอง");return Done();});
         Group(form);
         foreach(var item in entries){
-            int record=page.Children.Count;Label(item.Day+(money?"    ฿ "+item.Amount.ToString("+#,##0.00;-#,##0.00"):""),12,"#A1A1AA");Label(item.Text);
-            var actions=Row();
-            if(plan)Action(actions,item.Done?"✓ เสร็จแล้ว · เปิดอีกครั้ง":"ทำเสร็จแล้ว",()=>{item.Done=!item.Done;try{Services.Save(book);}catch{item.Done=!item.Done;throw;}Show(kind);return Done();});
-            Button remove=null;DispatcherTimer undo=null;
-            remove=Action(actions,"ลบ",()=>{
-                if(remove.Tag==null){remove.Tag=true;remove.Content="แตะอีกครั้งเพื่อลบ";remove.Background=Paint("#B42335");
-                    undo=new DispatcherTimer{Interval=TimeSpan.FromSeconds(3)};undo.Tick+=(s,e)=>{undo.Stop();remove.Tag=null;remove.Content="ลบ";remove.ClearValue(Control.BackgroundProperty);};undo.Start();return Done();}
-                undo.Stop();int at=book.Entries.IndexOf(item);book.Entries.RemoveAt(at);
-                try{Services.Save(book);}catch{book.Entries.Insert(at,item);throw;}
-                Show(kind);Hint("ลบแล้ว");return Done();});
-            Group(record,item.Done?"#0C0C0E":"#111114");
+            int record=page.Children.Count;var date=Day(item.Day);
+            if(plan){
+                var head=new DockPanel();page.Children.Add(head);
+                var check=Styled(Action(head,"",()=>{item.Done=!item.Done;try{Services.Save(book);}catch{item.Done=!item.Done;throw;}Show(kind);return Done();}),"Icon");
+                check.Content=Glyph(item.Done?"":"",17);check.Foreground=Paint(item.Done?"#4ADE80":"#A1A1AA");check.Margin=new Thickness(-8,-2,2,0);check.VerticalAlignment=VerticalAlignment.Top;
+                check.ToolTip=item.Done?"เปิดงานอีกครั้ง":"ทำเสร็จแล้ว";System.Windows.Automation.AutomationProperties.SetName(check,(string)check.ToolTip);DockPanel.SetDock(check,Dock.Left);
+                var text=new TextBlock{Text=item.Text,FontSize=14,Foreground=Paint(item.Done?"#71717A":"#F4F4F5"),TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,4,0,0)};
+                if(item.Done)text.TextDecorations=TextDecorations.Strikethrough;head.Children.Add(text);
+                var foot=new DockPanel{Margin=new Thickness(0,4,0,0)};page.Children.Add(foot);Remove(foot,item,kind);
+                string color;string due=Due(item.Day,today,out color);Chip(foot,item.Done?"เสร็จแล้ว":due,item.Done?"#71717A":color);
+            }else if(diary){
+                var head=new StackPanel{Orientation=Orientation.Horizontal};page.Children.Add(head);
+                head.Children.Add(new TextBlock{Text=date.Day.ToString("00"),FontSize=26,FontWeight=FontWeights.SemiBold,Foreground=Brushes.White,Margin=new Thickness(0,0,9,0)});
+                var meta=new StackPanel{VerticalAlignment=VerticalAlignment.Center};head.Children.Add(meta);
+                meta.Children.Add(new TextBlock{Text=date.ToString("dddd",Thai),FontSize=12.5,Foreground=Paint("#E4E4E7")});
+                meta.Children.Add(new TextBlock{Text=date.ToString("MMM yyyy",Thai),FontSize=11.5,Foreground=Paint("#A1A1AA")});
+                Label(item.Text,14).Margin=new Thickness(2,6,2,2);
+                var foot=new DockPanel{Margin=new Thickness(0,2,0,0)};page.Children.Add(foot);Remove(foot,item,kind);
+                int feel=Array.IndexOf(moods,item.Mood);if(feel>=0)Chip(foot,item.Mood,moodColors[feel]);
+            }else{
+                Label(date.ToString("d MMM yyyy",Thai),12,"#A1A1AA");Label(item.Text);
+                var foot=new DockPanel{Margin=new Thickness(0,2,0,0)};page.Children.Add(foot);Remove(foot,item,kind);
+                Chip(foot,"฿ "+item.Amount.ToString("+#,##0.00;-#,##0.00"),item.Amount<0?"#F87171":"#4ADE80");
+            }
+            bool overdue=plan&&!item.Done&&date<today;
+            var card=Group(record,item.Done?"#0C0C0E":overdue?"#150C0D":"#111114");if(overdue)card.BorderBrush=Paint("#3B1A1D");
         }
     }
     void Apps(){

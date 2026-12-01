@@ -13,7 +13,7 @@ using System.Web.Script.Serialization;
 using System.Diagnostics;
 
 public class Entry {
-    public string Kind, Text, Day;
+    public string Kind, Text, Day, Mood;
     public decimal Amount;
     public bool Done;
 }
