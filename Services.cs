@@ -23,7 +23,7 @@ public class Book {
     public long FocusEnd; public int FocusLeft;
     public bool Whisper; public string Model="", Persona="Muse", Client="", Secret="", Refresh="", Voice="";
     public List<string> Keys=new List<string>(); public string GeminiModel="gemini-flash-latest";
-    public bool Ollama, AutoScreen, Mute;
+    public bool Ollama, AutoScreen, Mute, NoClips;
 }
 public static class Services {
     public static JavaScriptSerializer Json = new JavaScriptSerializer { MaxJsonLength=8388608 };

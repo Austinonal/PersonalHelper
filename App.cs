@@ -23,8 +23,8 @@ partial class Nocturne {
     SpeechRecognitionEngine listener; SpeechSynthesizer speaker;
     readonly List<KeyValuePair<string,string>> turns=new List<KeyValuePair<string,string>>();
     int fold; ScaleTransform shellScale; TranslateTransform pageShift;
-    static readonly string[] tabs={"หน้าแรก","คุย","Planner","Journal","บัญชี","แอป","ตั้งค่า"};
-    static readonly string[] tabIcons={"\uE80F","\uE8BD","\uE9D5","\uE70B","\uE8C7","\uE71D","\uE713"};
+    static readonly string[] tabs={"หน้าแรก","คุย","Planner","Journal","บัญชี","คลิป","ระบบ","แอป","ตั้งค่า"};
+    static readonly string[] tabIcons={"\uE80F","\uE8BD","\uE9D5","\uE70B","\uE8C7","\uE77F","\uE7F4","\uE71D","\uE713"};
     static readonly FontFamily Icons=new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets");
     static TextBlock Glyph(string code,double size=15){return new TextBlock{Text=code,FontFamily=Icons,FontSize=size,HorizontalAlignment=HorizontalAlignment.Center,TextWrapping=TextWrapping.NoWrap};}
     Button Styled(Button button,string style){button.Style=(Style)win.FindResource(style);return button;}
@@ -43,7 +43,8 @@ partial class Nocturne {
         if(Services.Json.Deserialize<Book>(Services.Json.Serialize(b)).Entries.Single().Amount!=-12.5m) throw new Exception("money");
         var old=Services.Json.Deserialize<Book>("{\"Persona\":\"Trickster\",\"Entries\":[{\"Kind\":\"Journal\",\"Text\":\"old\"}]}");
         if(old.Floating||!old.LevelHud||old.Entries.Single().Text!="old"||old.Persona!="Trickster")throw new Exception("legacy");
-        if(old.GeminiModel!="gemini-flash-latest"||old.Keys==null||old.Ollama||old.AutoScreen||old.Mute)throw new Exception("legacy ai");
+        if(old.GeminiModel!="gemini-flash-latest"||old.Keys==null||old.Ollama||old.AutoScreen||old.Mute||old.NoClips)throw new Exception("legacy ai");
+        if(Size(512)!="512 B"||Size(1610612736)!="1.5 GB"||Busy(25,100)!=75||Busy(5,0)!=0)throw new Exception("machine");
         var keys=new List<string>{"AIzaSyA-1234567890abcdefgh"};bool duplicate=false,spaced=false;
         try{Services.CleanKey(" AIzaSyA-1234567890abcdefgh ",keys);}catch{duplicate=true;}
         try{Services.CleanKey("AIza key with spaces 123456",keys);}catch{spaced=true;}
@@ -88,11 +89,11 @@ partial class Nocturne {
         mic.Content=Glyph("\uE720");mic.ClearValue(Control.BackgroundProperty);
     }
     // Wide and short so the open panel covers as little of the screen height as possible.
-    static double OpenWidth(){return Math.Min(960,SystemParameters.WorkArea.Width-32);}
+    static double OpenWidth(){return Math.Min(820,SystemParameters.WorkArea.Width-32);}
     void Place(){var area=SystemParameters.WorkArea; bool open=drawer.Visibility==Visibility.Visible;win.Width=open?OpenWidth():Math.Min(236,area.Width);win.Top=area.Top+(book.Floating?9:0);
         Find<Border>("Shell").CornerRadius=book.Floating?new CornerRadius(22):new CornerRadius(0,0,22,22);
         clock.Visibility=open?Visibility.Visible:Visibility.Collapsed;win.Left=area.Left+(area.Width-win.Width)/2;Find<ScrollViewer>("Scroller").MaxHeight=PageHeight();}
-    static double PageHeight(){return Math.Max(170,Math.Min(340,SystemParameters.WorkArea.Height*.36));}
+    static double PageHeight(){return Math.Max(150,Math.Min(260,SystemParameters.WorkArea.Height*.28));}
     string renderedTab;
     bool keepPanelOpen;
     bool PickFile(OpenFileDialog dialog){
@@ -133,7 +134,7 @@ partial class Nocturne {
         b.Click+=async(s,e)=>{b.IsEnabled=false;try{await action();}catch(Exception ex){MessageBox.Show(ex.GetBaseException().Message,"Nocturne");}finally{b.IsEnabled=true;}};return b;
     }
     TextBlock Label(string value,int size=14,string color="#E4E4E7") {
-        var item=new TextBlock{Text=value,FontSize=size,Foreground=Paint(color),Margin=new Thickness(3,5,3,5),TextWrapping=TextWrapping.Wrap};page.Children.Add(item);return item;
+        var item=new TextBlock{Text=value,FontSize=size,Foreground=Paint(color),Margin=new Thickness(2,3,2,3),TextWrapping=TextWrapping.Wrap};page.Children.Add(item);return item;
     }
     // Cards sit in a three-column deck; span 2 makes a double-width card.
     Border Group(int start,string tint="#111114",int span=1){
@@ -143,15 +144,15 @@ partial class Nocturne {
         }
         var deck=page.Children.Count>0?page.Children[page.Children.Count-1] as WrapPanel:null;
         if(deck==null||!"deck".Equals(deck.Tag)){deck=new WrapPanel{Tag="deck"};page.Children.Add(deck);}
-        double unit=Math.Floor((OpenWidth()-64)/3);
-        var card=new Border{Child=items,Background=Paint(tint),BorderBrush=Paint("#1F1F24"),Width=unit*span+8*(span-1),VerticalAlignment=VerticalAlignment.Top,
-            BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(20),Padding=new Thickness(16,10,16,14),Margin=new Thickness(4)};
+        double unit=Math.Floor((OpenWidth()-60)/3);
+        var card=new Border{Child=items,Background=Paint(tint),BorderBrush=Paint("#1F1F24"),Width=unit*span+6*(span-1),VerticalAlignment=VerticalAlignment.Top,
+            BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(16),Padding=new Thickness(12,6,12,10),Margin=new Thickness(3)};
         deck.Children.Add(card);return card;
     }
     void Title(string title,string subtitle){
-        var head=new WrapPanel{Margin=new Thickness(8,0,8,4)};page.Children.Add(head);
-        head.Children.Add(new TextBlock{Text=title,FontSize=20,FontWeight=FontWeights.SemiBold,Foreground=Paint("#F4F4F5"),Margin=new Thickness(0,0,12,0)});
-        head.Children.Add(new TextBlock{Text=subtitle,FontSize=13,Foreground=Paint("#A1A1AA"),VerticalAlignment=VerticalAlignment.Bottom,Margin=new Thickness(0,0,0,3)});
+        var head=new WrapPanel{Margin=new Thickness(6,0,6,2)};page.Children.Add(head);
+        head.Children.Add(new TextBlock{Text=title,FontSize=17,FontWeight=FontWeights.SemiBold,Foreground=Paint("#F4F4F5"),Margin=new Thickness(0,0,12,0)});
+        head.Children.Add(new TextBlock{Text=subtitle,FontSize=12.5,Foreground=Paint("#A1A1AA"),VerticalAlignment=VerticalAlignment.Bottom,Margin=new Thickness(0,0,0,3)});
     }
     TextBox Field(string value,bool multi=false){var field=new TextBox{Text=value,AcceptsReturn=multi,TextWrapping=TextWrapping.Wrap,MinHeight=multi?82:34,MaxHeight=160,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};page.Children.Add(field);return field;}
     WrapPanel Row(){var row=new WrapPanel();page.Children.Add(row);return row;}
@@ -159,12 +160,12 @@ partial class Nocturne {
     void Show(string name){
         bool moved=renderedTab!=name;renderedTab=tab=name;page.Children.Clear();input=null;Hint("");
         foreach(Button btn in nav.Children){bool on=(string)btn.Tag==name;btn.Background=on?Paint("#222227"):Brushes.Transparent;((StackPanel)btn.Content).Children[1].Visibility=on?Visibility.Visible:Visibility.Collapsed;}
-        if(name=="หน้าแรก")Home();else if(name=="คุย") Conversation();else if(name=="แอป") Apps();else if(name=="ตั้งค่า") Settings();else Notebook(name);
+        if(name=="หน้าแรก")Home();else if(name=="คุย") Conversation();else if(name=="ระบบ")Machine();else if(name=="คลิป")Clips();else if(name=="แอป") Apps();else if(name=="ตั้งค่า") Settings();else Notebook(name);
         if(moved)Find<ScrollViewer>("Scroller").ScrollToTop();
         if(moved&&Motion()){page.BeginAnimation(UIElement.OpacityProperty,Ease(0,1,200));pageShift.BeginAnimation(TranslateTransform.YProperty,Ease(8,0,240));}
     }
     Border Bubble(string text,bool mine){
-        var bubble=new Border{Child=new TextBlock{Text=text,FontSize=15,Foreground=Paint(mine?"#FFFFFF":"#E4E4E7"),TextWrapping=TextWrapping.Wrap},
+        var bubble=new Border{Child=new TextBlock{Text=text,FontSize=14,Foreground=Paint(mine?"#FFFFFF":"#E4E4E7"),TextWrapping=TextWrapping.Wrap},
             Padding=new Thickness(12,8,12,9),Background=Paint(mine?"#2563EB":"#1C1C21"),CornerRadius=mine?new CornerRadius(14,14,4,14):new CornerRadius(14,14,14,4),
             Margin=mine?new Thickness(56,3,3,3):new Thickness(3,3,56,3),HorizontalAlignment=mine?HorizontalAlignment.Right:HorizontalAlignment.Left};
         page.Children.Add(bubble);return bubble;
@@ -304,7 +305,7 @@ partial class Nocturne {
     }
     void Apps(){
         Title("Connections","บัญชี Google และทางลัดไปยังแอป");
-        int account=page.Children.Count;Label("Google",18);Label(String.IsNullOrEmpty(book.Refresh)?"ยังไม่เชื่อมบัญชี":"เชื่อมบัญชีแล้ว",13,"#A1A1AA");
+        int account=page.Children.Count;Label("Google",15);Label(String.IsNullOrEmpty(book.Refresh)?"ยังไม่เชื่อมบัญชี":"เชื่อมบัญชีแล้ว",13,"#A1A1AA");
         Action(Row(),String.IsNullOrEmpty(book.Refresh)?"เชื่อม Google":"เปลี่ยนบัญชี Google",async()=>{
             if(loadingGoogle)return;var dialog=new OpenFileDialog{Filter="Google Desktop OAuth client (*.json)|*.json",Title="เลือกไฟล์ OAuth client แบบ Desktop จาก Google Cloud"};
             if(!PickFile(dialog))return;loadingGoogle=true;
@@ -316,7 +317,7 @@ partial class Nocturne {
             var google=Row();foreach(bool flag in new[]{true,false}){bool mail=flag;Action(google,mail?"หัวข้อเมลล่าสุด":"นัดหมายถัดไป",async()=>{string summary=await Services.Google(book,mail);if(tab=="แอป")Hint(summary);});}
             Action(google,"ลืมบัญชีบนเครื่อง",()=>{book.Client=book.Secret=book.Refresh="";Services.Save(book);Show(tab);return Done();});
         }
-        Group(account);int shortcuts=page.Children.Count;Label("ค้นหาหรือเปิดแอป",18);var term=Field("");var row=Row();
+        Group(account);int shortcuts=page.Children.Count;Label("ค้นหาหรือเปิดแอป",15);var term=Field("");var row=Row();
         foreach(var site in new[]{"Spotify","GitHub","YouTube","Chrome","Gmail","Calendar"}){
             string name=site;Action(row,name,()=>{string query=Uri.EscapeDataString(term.Text.Trim());
                 string url=name=="Spotify"?"https://open.spotify.com/search/"+query:name=="GitHub"?(query==""?"https://github.com/":"https://github.com/search?q="+query):name=="YouTube"?(query==""?"https://www.youtube.com/":"https://www.youtube.com/results?search_query="+query):name=="Gmail"?"https://mail.google.com/":name=="Calendar"?"https://calendar.google.com/":"https://www.google.com/search?q="+query;
@@ -337,17 +338,17 @@ partial class Nocturne {
     static void StartWithWindows(bool on){using(var key=Registry.CurrentUser.CreateSubKey(RunKey)){if(on)key.SetValue("Nocturne","\""+Assembly.GetExecutingAssembly().Location+"\"");else key.DeleteValue("Nocturne",false);}}
     void Settings(){
         Title("Control room","สมอง การมองจอ แถบลอย และเสียงของผู้ช่วย");
-        int brain=page.Children.Count;Label("สมองของผู้ช่วย",18);
+        int brain=page.Children.Count;Label("สมองของผู้ช่วย",15);
         var provider=new ComboBox{ItemsSource=new[]{"Gemini · คลาวด์ ตอบไวและเห็นภาพ","Ollama · โมเดลในเครื่อง"},SelectedIndex=book.Ollama?1:0,Margin=new Thickness(3)};page.Children.Add(provider);
         provider.SelectionChanged+=(s,e)=>{book.Ollama=provider.SelectedIndex==1;Services.Save(book);Show(tab);};
         if(book.Ollama)OllamaSettings();else GeminiSettings();
         Group(brain);
-        int vision=page.Children.Count;Label("มองหน้าจอ",18);
+        int vision=page.Children.Count;Label("มองหน้าจอ",15);
         Toggle("มองจอทุกครั้งที่ถาม","จับภาพจอที่เมาส์อยู่ ส่งไปพร้อมคำถามครั้งเดียว ไม่บันทึกลงเครื่อง",book.AutoScreen,v=>{book.AutoScreen=v;Services.Save(book);});
         Label(lookKey?"Ctrl + Alt + S   ดูจอแล้วเปิดช่องถามทันที":"กด แนบภาพจอ ในหน้าคุยเพื่อให้ผู้ช่วยดูจอ",13,"#A1A1AA");
         Group(vision);
         int island=page.Children.Count;IslandSettings();Group(island);
-        int audio=page.Children.Count;Label("เสียงสนทนา",18);
+        int audio=page.Children.Count;Label("เสียงสนทนา",15);
         Toggle("อ่านคำตอบออกเสียง",null,!book.Mute,v=>{book.Mute=!v;Services.Save(book);if(!v)StopVoice();});
         Label("วิธีรับเสียง");var speech=new ComboBox{ItemsSource=new[]{"เสียงพูดของ Windows","Whisper ในเครื่อง · ภาษาไทย"},SelectedIndex=book.Whisper?1:0,Margin=new Thickness(3)};
         page.Children.Add(speech);speech.SelectionChanged+=(s,e)=>{book.Whisper=speech.SelectedIndex==1;Services.Save(book);};
@@ -356,7 +357,7 @@ partial class Nocturne {
         voices.SelectedItem=book.Voice;voices.SelectionChanged+=(s,e)=>{if(voices.SelectedItem!=null){book.Voice=(string)voices.SelectedItem;Services.Save(book);}};
         Action(Row(),"ทดสอบเสียง",()=>{Speak("สวัสดี วันนี้ให้ช่วยอะไรดี");return Done();});
         Group(audio);
-        int general=page.Children.Count;Label("ทั่วไป",18);
+        int general=page.Children.Count;Label("ทั่วไป",15);
         Toggle("เปิดพร้อม Windows","เริ่ม Nocturne เองเมื่อเข้าสู่ระบบ",StartsWithWindows(),StartWithWindows);
         Action(Row(),"ปิดโปรแกรม",()=>{win.Close();return Done();}).Background=Paint("#B42335");Group(general);
     }
