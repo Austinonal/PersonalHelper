@@ -108,7 +108,12 @@ partial class Nocturne {
         else previousLevel=null;
         string timer=Duration(left>0?left:1500);
         if(now>=hudUntil)Find<ProgressBar>("HudBar").Visibility=Visibility.Collapsed;
-        if(now>=hudUntil)mode.Text=recording||listener!=null?"กำลังฟัง":thinking?"กำลังคิด…":book.FocusEnd>0?timer:book.FocusLeft>0?"พัก "+timer:book.Persona.ToUpperInvariant();
+        int busy=(int)Math.Max(0,(now-busySince).TotalSeconds);string since=(busy/60)+":"+(busy%60).ToString("00");
+        if(now>=hudUntil)mode.Text=recording||listener!=null?"● กำลังฟัง "+since:thinking?"✱ กำลังคิด "+since:book.FocusEnd>0?timer:book.FocusLeft>0?"พัก "+timer:(book.AutoScreen?"◉ ":"")+book.Persona.ToUpperInvariant();
+        string eye=thinking?"#FBBF24":recording||listener!=null?"#F87171":now<doneUntil?"#4ADE80":book.Persona=="Trickster"?"#FBCFE8":"#F4F4F5";
+        if(eye!=eyeColor){eyeColor=eye;((System.Windows.Shapes.Path)Find<Canvas>("Eyes").Children[0]).Fill=Paint(eye);}
+        if(drawer.Visibility!=Visibility.Visible&&Math.Abs(win.Width-Math.Min(Pill(),SystemParameters.WorkArea.Width))>1)Place();
+        if(book.AutoScreen&&!opened&&!grabbing&&now>=frameDue){frameDue=now.AddSeconds(4);GrabFrame();}
         if(clock!=null)clock.Text=DateTime.Now.ToString("ddd d MMM  HH:mm",System.Globalization.CultureInfo.GetCultureInfo("th-TH"));
         if(tab=="ระบบ"&&drawer.Visibility==Visibility.Visible)RefreshMachine();
         if(tab!="หน้าแรก"||drawer.Visibility!=Visibility.Visible)return;
@@ -118,6 +123,19 @@ partial class Nocturne {
         if(now>=mediaCheck&&!readingMedia){mediaCheck=now.AddSeconds(3);RefreshMedia();}
     }
     void Flash(string text,int seconds){mode.Text=text;hudUntil=DateTime.UtcNow.AddSeconds(seconds);}
+    // The pill widens while something is running so the live status fits.
+    double Pill(){return thinking||recording||listener!=null||DateTime.UtcNow<hudUntil?300:236;}
+    TextBlock Spinner(){
+        var g=Glyph("\uE895");if(!Motion())return g;
+        g.RenderTransformOrigin=new Point(.5,.5);spin=new RotateTransform();g.RenderTransform=spin;
+        spin.BeginAnimation(RotateTransform.AngleProperty,new DoubleAnimation(0,360,TimeSpan.FromSeconds(1)){RepeatBehavior=RepeatBehavior.Forever});return g;
+    }
+    // Keeps the latest screen in memory while the panel is folded, so a question uses what was on screen just before opening.
+    async void GrabFrame(){
+        grabbing=true;
+        try{var shot=await Task.Run(()=>Capture.Screen());if(book.AutoScreen)frame=shot;}catch{}
+        finally{grabbing=false;}
+    }
     async void RefreshMedia(){
         if(readingMedia)return;readingMedia=true;
         try{var result=await media.Read();if(tab!="หน้าแรก"||track==null)return;
@@ -153,7 +171,7 @@ partial class Nocturne {
         var tiles=new Grid();foreach(double share in new[]{1,1,1.35,1})tiles.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(share,GridUnitType.Star)});page.Children.Add(tiles);
         var pending=book.Entries.Where(x=>x.Kind=="Planner"&&!x.Done).OrderBy(x=>x.Day).ToList();
         var ai=Tile(tiles,0,"#06080F","#1D4ED8",book.Persona=="Muse"?"MOONLIT MUSE":"VELVET TRICKSTER");
-        Big(ai,book.Ollama?"Ollama":"Gemini","ดูจอ · Ctrl+Alt+S",21);
+        Big(ai,book.Ollama?"Ollama":"Gemini",book.AutoScreen?"◉ เห็นจออยู่":"ดูจอ · Ctrl+Alt+S",21);
         Round(ai,"\uE7B3","ถามเรื่องบนจอ",AskAboutScreen);
         var planner=Tile(tiles,1,"#120804","#C2410C","PLANNER");
         Big(planner,pending.Count==0?"ว่าง":pending.Count+" งาน",pending.Count==0?"ไม่มีงานค้าง":pending[0].Text,21);

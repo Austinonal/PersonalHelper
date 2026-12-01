@@ -23,6 +23,7 @@ partial class Nocturne {
     SpeechRecognitionEngine listener; SpeechSynthesizer speaker;
     readonly List<KeyValuePair<string,string>> turns=new List<KeyValuePair<string,string>>();
     int fold; ScaleTransform shellScale; TranslateTransform pageShift;
+    DateTime busySince,doneUntil,frameDue; string frame,eyeColor; bool grabbing; RotateTransform spin;
     static readonly string[] tabs={"หน้าแรก","คุย","Planner","Journal","บัญชี","คลิป","ระบบ","แอป","ตั้งค่า"};
     static readonly string[] tabIcons={"\uE80F","\uE8BD","\uE9D5","\uE70B","\uE8C7","\uE77F","\uE7F4","\uE71D","\uE713"};
     static readonly FontFamily Icons=new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets");
@@ -86,11 +87,12 @@ partial class Nocturne {
     void UpdateMode(){
         bool trickster=book.Persona=="Trickster";
         mode.Text=trickster?"TRICKSTER":"MUSE";((System.Windows.Shapes.Path)Find<Canvas>("Eyes").Children[0]).Fill=Paint(trickster?"#FBCFE8":"#F4F4F5");
+        if(spin!=null){spin.BeginAnimation(RotateTransform.AngleProperty,null);spin=null;}
         mic.Content=Glyph("\uE720");mic.ClearValue(Control.BackgroundProperty);
     }
     // Wide and short so the open panel covers as little of the screen height as possible.
     static double OpenWidth(){return Math.Min(820,SystemParameters.WorkArea.Width-32);}
-    void Place(){var area=SystemParameters.WorkArea; bool open=drawer.Visibility==Visibility.Visible;win.Width=open?OpenWidth():Math.Min(236,area.Width);win.Top=area.Top+(book.Floating?9:0);
+    void Place(){var area=SystemParameters.WorkArea; bool open=drawer.Visibility==Visibility.Visible;win.Width=open?OpenWidth():Math.Min(Pill(),area.Width);win.Top=area.Top+(book.Floating?9:0);
         Find<Border>("Shell").CornerRadius=book.Floating?new CornerRadius(22):new CornerRadius(0,0,22,22);
         clock.Visibility=open?Visibility.Visible:Visibility.Collapsed;win.Left=area.Left+(area.Width-win.Width)/2;Find<ScrollViewer>("Scroller").MaxHeight=PageHeight();}
     static double PageHeight(){return Math.Max(150,Math.Min(260,SystemParameters.WorkArea.Height*.28));}
@@ -201,7 +203,7 @@ partial class Nocturne {
         Action(context,includeAgenda?"✓ แนบตาราง · เอาออก":"แนบตารางงาน",()=>{
             if(!thinking){includeAgenda=!includeAgenda;Show(tab);}return Done();
         });
-        if(book.AutoScreen)Label("มองจออัตโนมัติเปิดอยู่ · ภาพจอจะส่งไปพร้อมทุกคำถาม",12,"#8B8B94");
+        if(book.AutoScreen)Label("เห็นจอตลอดเปิดอยู่ · ภาพจอล่าสุดก่อนเปิดแผงจะส่งไปกับทุกคำถาม",12,"#8B8B94");
         Group(composer);
         if(thinking)Hint("กำลังคิด…");else if(listener!=null)Hint("กำลังฟัง…");
         else Hint("ลองถาม “งานของฉัน” หรือ “ยอดคงเหลือ”");
@@ -214,7 +216,7 @@ partial class Nocturne {
     const string SpeechRules=" Reply in the user's language, briefly and naturally for speech, in plain text without markdown. If a screenshot is attached it shows the user's current screen: read it carefully and help with what is visible. Never claim to be a real person or to have accessed external apps.";
     async Task Send(){
         if(thinking||String.IsNullOrWhiteSpace(draft))return;
-        string q=draft.Trim();thinking=true;pending=q;draft="";Hint("กำลังคิด…");mic.IsEnabled=false;if(tab=="คุย")Show(tab);
+        string q=draft.Trim();thinking=true;pending=q;draft="";Hint("กำลังคิด…");mic.IsEnabled=false;busySince=DateTime.UtcNow;mic.Content=Spinner();Place();if(tab=="คุย")Show(tab);
         string reply;
         try{
             bool plain=fileText==null && screen==null && !includeAgenda;
@@ -230,14 +232,14 @@ partial class Nocturne {
                     content+="\nReference data only. Local date: "+DateTime.Now.ToString("yyyy-MM-dd HH:mm")+"\nPlanner:\n"+String.Join("\n",plans);
                     if(!String.IsNullOrEmpty(book.Refresh))content+="\nCalendar (up to 10 events):\n"+await Services.Google(book,false);
                 }
-                if(screen==null && book.AutoScreen)await Look();
-                reply=await Services.Chat(book,role+SpeechRules,turns,content,screen);if(String.IsNullOrWhiteSpace(reply))throw new Exception("โมเดลส่งคำตอบว่าง");
+                if(screen==null && book.AutoScreen && frame==null)await Look();
+                reply=await Services.Chat(book,role+SpeechRules,turns,content,screen??(book.AutoScreen?frame:null));if(String.IsNullOrWhiteSpace(reply))throw new Exception("โมเดลส่งคำตอบว่าง");
             }
             turns.Add(new KeyValuePair<string,string>("user",q));turns.Add(new KeyValuePair<string,string>("assistant",reply));if(turns.Count>12)turns.RemoveRange(0,2);
             fileName=fileText=null;screen=null;includeAgenda=false;
         }catch{if(draft=="")draft=q;throw;}
-        finally{thinking=false;pending=null;mic.IsEnabled=true;if(tab=="คุย")Show(tab);}
-        Hint("ตอบแล้ว");if(!book.Mute)try{Speak(reply);}catch{Hint("แสดงคำตอบแล้ว · ตรวจเสียงอ่านและลำโพงของ Windows");}
+        finally{thinking=false;pending=null;mic.IsEnabled=true;UpdateMode();Place();if(tab=="คุย")Show(tab);}
+        doneUntil=DateTime.UtcNow.AddSeconds(5);Flash("✓ ตอบแล้ว",5);Hint("ตอบแล้ว");if(!book.Mute)try{Speak(reply);}catch{Hint("แสดงคำตอบแล้ว · ตรวจเสียงอ่านและลำโพงของ Windows");}
     }
     void StopVoice(){if(speaker==null)return;try{speaker.SpeakAsyncCancelAll();}catch{speaker=null;}}
     void Speak(string value){
@@ -253,7 +255,7 @@ partial class Nocturne {
         if(listener!=null){listener.RecognizeAsyncStop();return;}
         StopVoice();
                 if(book.Whisper || recording){
-            if(!recording){Capture.Start();recording=true;mic.Content=Glyph("\uE71A");mic.Background=Paint("#B42335");Hint("กำลังอัดเสียง · กดอีกครั้งเพื่อส่ง (สูงสุด 60 วินาที)");return;}
+            if(!recording){Capture.Start();recording=true;busySince=DateTime.UtcNow;mic.Content=Glyph("\uE71A");mic.Background=Paint("#B42335");Hint("กำลังอัดเสียง · กดอีกครั้งเพื่อส่ง (สูงสุด 60 วินาที)");return;}
             mic.IsEnabled=false;recording=false;UpdateMode();
             try{Hint("กำลังถอดเสียงไทย…");string words=await Capture.Transcribe();if(words.Length==0)throw new Exception("ไม่ได้ยินเสียง");draft=words;tab="คุย";Expand(true);await Send();}
             finally{mic.IsEnabled=true;}return;
@@ -272,7 +274,7 @@ partial class Nocturne {
                 if(e.Error!=null||e.Cancelled||e.Result==null){Hint("ฟังไม่ชัด ลองกดพูดอีกครั้ง");return;}
                 draft=e.Result.Text;tab="คุย";Expand(true);await Guard(Send);
             }));
-            mic.Content=Glyph("\uE71A");mic.Background=Paint("#B42335");Hint("กำลังฟัง…");rec.RecognizeAsync(RecognizeMode.Single);
+            busySince=DateTime.UtcNow;mic.Content=Glyph("\uE71A");mic.Background=Paint("#B42335");Hint("กำลังฟัง…");rec.RecognizeAsync(RecognizeMode.Single);
         }catch{listener=null;rec.Dispose();throw;}await Done();
     }
     decimal Balance(){return book.Entries.Where(x=>x.Kind=="บัญชี").Sum(x=>x.Amount);}
@@ -344,7 +346,7 @@ partial class Nocturne {
         if(book.Ollama)OllamaSettings();else GeminiSettings();
         Group(brain);
         int vision=page.Children.Count;Label("มองหน้าจอ",15);
-        Toggle("มองจอทุกครั้งที่ถาม","จับภาพจอที่เมาส์อยู่ ส่งไปพร้อมคำถามครั้งเดียว ไม่บันทึกลงเครื่อง",book.AutoScreen,v=>{book.AutoScreen=v;Services.Save(book);});
+        Toggle("ให้ผู้ช่วยเห็นจอตลอด","เก็บภาพจอล่าสุดทุก 4 วินาทีขณะแผงพับ ไว้ในหน่วยความจำ ส่งไปพร้อมคำถามเท่านั้น · แถบบนขึ้น ◉",book.AutoScreen,v=>{book.AutoScreen=v;if(!v)frame=null;frameDue=DateTime.MinValue;Services.Save(book);});
         Label(lookKey?"Ctrl + Alt + S   ดูจอแล้วเปิดช่องถามทันที":"กด แนบภาพจอ ในหน้าคุยเพื่อให้ผู้ช่วยดูจอ",13,"#A1A1AA");
         Group(vision);
         int island=page.Children.Count;IslandSettings();Group(island);
