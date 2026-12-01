@@ -38,7 +38,7 @@ partial class Nocturne {
     void Timers(){
         Title("Timers","โฟกัสวันนี้ "+Rounds()+" รอบ · ทุก 4 รอบพักยาว 15 นาที");
         int pomodoro=page.Children.Count;Label("POMODORO",12,"#8B8B94");
-        timerBig=Label("",30);timerBig.FontFamily=new FontFamily("Cascadia Mono, Consolas");timerNote=Label("",12,"#A1A1AA");
+        timerBig=Label("",26);timerBig.FontFamily=new FontFamily("Cascadia Mono, Consolas");timerNote=Label("",12,"#A1A1AA");
         var run=Row();
         Action(run,book.FocusEnd>0?"พัก":book.FocusLeft>0?"ทำต่อ":"เริ่ม",()=>{book.BreakEnd=0;ToggleFocus(false);Show(tab);return Done();}).Background=Paint("#2563EB");
         Action(run,"รีเซ็ต",()=>{book.BreakEnd=0;ToggleFocus(true);Show(tab);return Done();});
@@ -47,12 +47,12 @@ partial class Nocturne {
         Toggle("พักอัตโนมัติ","ครบโฟกัสแล้วนับเวลาพักต่อทันที",book.AutoBreak,v=>{book.AutoBreak=v;Services.Save(book);});
         Group(pomodoro);
         int stopwatch=page.Children.Count;Label("STOPWATCH",12,"#8B8B94");
-        watchBig=Label(Clock(Elapsed()),30);watchBig.FontFamily=new FontFamily("Cascadia Mono, Consolas");Label("แสดงบนแถบด้านบนขณะเดิน",12,"#A1A1AA");
+        watchBig=Label(Clock(Elapsed()),26);watchBig.FontFamily=new FontFamily("Cascadia Mono, Consolas");Label("แสดงบนแถบด้านบนขณะเดิน",12,"#A1A1AA");
         var watch=Row();
         Action(watch,watchStart.HasValue?"หยุด":"เริ่ม",()=>{if(watchStart.HasValue){watchSoFar=Elapsed();watchStart=null;}else watchStart=DateTime.UtcNow;Show(tab);return Done();}).Background=Paint("#2563EB");
         Action(watch,"รีเซ็ต",()=>{watchStart=null;watchSoFar=TimeSpan.Zero;Show(tab);return Done();});
         Group(stopwatch);
-        int water=page.Children.Count;Label("ดื่มน้ำ",15);
+        int water=page.Children.Count;Label("ดื่มน้ำ",14);
         Label(book.Water>0?"เตือนทุก "+book.Water+" นาที · ครั้งถัดไป "+(waterDue==DateTime.MinValue?"อีก "+book.Water+" นาที":waterDue.ToLocalTime().ToString("HH:mm")):"ปิดการเตือนอยู่",12,"#A1A1AA");
         var every=Row();foreach(int minutes in new[]{0,30,45,60,90}){int m=minutes;var chip=Action(every,m==0?"ปิด":m+" นาที",()=>{book.Water=m;waterDue=DateTime.MinValue;Services.Save(book);Show(tab);return Done();});chip.MinHeight=26;chip.FontSize=12;if(m==book.Water)chip.Background=Paint("#33333B");}
         if(book.Water>0)Action(Row(),"ดื่มแล้ว",()=>{waterDue=DateTime.UtcNow.AddMinutes(book.Water);Show(tab);Hint("เก่งมาก · เตือนอีกครั้งใน "+book.Water+" นาที");return Done();});
@@ -93,19 +93,19 @@ partial class Nocturne {
         var today=DateTime.Today;Dictionary<string,int> day;if(!book.Usage.TryGetValue(Stamp(today),out day))day=new Dictionary<string,int>();
         int total=day.Values.Sum(),average=(int)Enumerable.Range(1,7).Select(i=>Used(today.AddDays(-i))).Average();
         Title("Screen time",book.NoTracking?"ปิดการนับอยู่":"วันนี้ "+Span(total)+" · ใช้ "+day.Count+" แอป");
-        int summary=page.Children.Count;Label("วันนี้",12,"#8B8B94");var big=Label(Span(total),28);big.FontWeight=FontWeights.SemiBold;
+        int summary=page.Children.Count;Label("วันนี้",12,"#8B8B94");var big=Label(Span(total),24);big.FontWeight=FontWeights.SemiBold;
         Label("เฉลี่ย 7 วันก่อน "+Span(average),12,"#A1A1AA");
         Toggle("นับเวลาใช้งาน","นับเฉพาะตอนใช้เครื่อง หยุดเมื่อไม่ขยับ 2 นาที · เก็บในเครื่อง 14 วัน",!book.NoTracking,v=>{book.NoTracking=!v;Services.Save(book);});
         Group(summary);
         int week=page.Children.Count;Label("7 วันล่าสุด",12,"#8B8B94");
-        var bars=new Grid{Height=96,Margin=new Thickness(0,6,0,0)};var labels=new Grid();
+        var bars=new Grid{Height=76,Margin=new Thickness(0,6,0,0)};var labels=new Grid();
         var days=Enumerable.Range(0,7).Select(i=>today.AddDays(i-6)).ToList();int most=Math.Max(60,days.Max(d=>Used(d)));
         for(int i=0;i<7;i++){
             bars.ColumnDefinitions.Add(new ColumnDefinition());labels.ColumnDefinitions.Add(new ColumnDefinition());int used=Used(days[i]);
-            var bar=new Border{CornerRadius=new CornerRadius(4),Margin=new Thickness(4,0,4,0),VerticalAlignment=VerticalAlignment.Bottom,Height=Math.Max(3,88.0*used/most),
+            var bar=new Border{CornerRadius=new CornerRadius(4),Margin=new Thickness(4,0,4,0),VerticalAlignment=VerticalAlignment.Bottom,Height=Math.Max(3,70.0*used/most),
                 Background=Paint(days[i]==today?"#60A5FA":"#3A3A42"),ToolTip=days[i].ToString("dddd",Thai)+" · "+Span(used)};
             Grid.SetColumn(bar,i);bars.Children.Add(bar);
-            var name=new TextBlock{Text=days[i].ToString("ddd",Thai),FontSize=10.5,Foreground=Paint("#8B8B94"),HorizontalAlignment=HorizontalAlignment.Center};Grid.SetColumn(name,i);labels.Children.Add(name);
+            var name=new TextBlock{Text=days[i].ToString("ddd",Thai),FontSize=11,Foreground=Paint("#8B8B94"),HorizontalAlignment=HorizontalAlignment.Center};Grid.SetColumn(name,i);labels.Children.Add(name);
         }
         page.Children.Add(bars);page.Children.Add(labels);
         Group(week);
@@ -125,7 +125,7 @@ partial class Nocturne {
     }
     void Converter(){
         Title("Convert","แปลงรูปเป็น JPG, PNG, ICO หรือ PDF · บันทึกข้างไฟล์เดิม ไม่ทับไฟล์ต้นฉบับ");
-        int files=page.Children.Count;Label(toConvert.Count==0?"ลากรูปมาวางบนแผงนี้ หรือกดเลือกรูป":toConvert.Count+" รูป",15);
+        int files=page.Children.Count;Label(toConvert.Count==0?"ลากรูปมาวางบนแผงนี้ หรือกดเลือกรูป":toConvert.Count+" รูป",14);
         foreach(var p in toConvert.Take(5))Label(Path.GetFileName(p),12,"#A1A1AA").TextTrimming=TextTrimming.CharacterEllipsis;
         if(toConvert.Count>5)Label("และอีก "+(toConvert.Count-5)+" รูป",12,"#8B8B94");
         var pick=Row();
@@ -138,7 +138,7 @@ partial class Nocturne {
         Label("ขนาด",12,"#8B8B94");var size=Row();foreach(int v in new[]{100,75,50,25}){int percent=v;var chip=Action(size,percent==100?"เท่าเดิม":percent+"%",()=>{scale=percent;Show(tab);return Done();});if(percent==scale)chip.Background=Paint("#33333B");}
         if(convertTo=="ICO")Label("ICO ย่อให้ไม่เกิน 256 px",12,"#8B8B94");
         Group(options);
-        int run=page.Children.Count;Label("พร้อมแปลง",15);
+        int run=page.Children.Count;Label("พร้อมแปลง",14);
         var go=Row();
         Action(go,"แปลง "+toConvert.Count+" รูป",async()=>{
             if(toConvert.Count==0)throw new Exception("เลือกรูปก่อน");

@@ -144,6 +144,7 @@ partial class Nocturne {
         var filters=Row();foreach(var f in new[]{"ทั้งหมด","ข้อความ","ลิงก์"}){string kind=f;var chip=Action(filters,kind,()=>{clipFilter=kind;Show(tab);return Done();});chip.MinHeight=26;chip.FontSize=12;if(kind==clipFilter)chip.Background=Paint("#33333B");}
         if(clips.Count>0)Action(Row(),"ล้างทั้งหมด",()=>{clips.Clear();Show(tab);return Done();});
         Group(control);
+        if(clips.Count==0&&!book.NoClips){int empty=page.Children.Count;Label("ยังไม่มีข้อความที่คัดลอก",14);Label("กด Ctrl+C ที่ไหนก็ได้ ข้อความจะมาอยู่ที่นี่ให้คัดลอกซ้ำหรือส่งให้ผู้ช่วย",12,"#A1A1AA");Group(empty);}
         foreach(var saved in clips.Where(x=>clipFilter=="ทั้งหมด"||(clipFilter=="ลิงก์")==IsLink(x)).ToList()){
             string text=saved;int card=page.Children.Count;
             var preview=Label(text.Length>280?text.Substring(0,280)+"…":text,13);preview.MaxHeight=72;preview.TextTrimming=TextTrimming.CharacterEllipsis;
