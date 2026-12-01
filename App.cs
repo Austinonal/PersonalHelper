@@ -86,14 +86,16 @@ partial class Nocturne {
             File.WriteAllBytes(path,new byte[65537]);bool refused=false;try{ReadAttachment(path);}catch(IOException){refused=true;}if(!refused)throw new Exception("attachment size");}
         finally{if(File.Exists(path))File.Delete(path);}
         var n=new Nocturne(); n.Init(b); foreach(var t in tabs.Concat(tools)) {n.Show(t);if(n.page.Children.Count==0)throw new Exception(t);} n.Show("Journal");n.Expand(true);
-        var deck=n.page.Children.OfType<WrapPanel>().First(x=>"deck".Equals(x.Tag));var card=deck.Children.OfType<Border>().First();
-        var editor=((StackPanel)card.Child).Children.OfType<TextBox>().First();editor.Text="draft";
+        var editor=All<TextBox>(n.page).First();editor.Text="draft";
         n.Expand(false);n.Expand(true);
-        if(!n.page.Children.Contains(deck)||!deck.Children.Contains(card)||editor.Text!="draft")throw new Exception("draft lost while folded");
-        if(card.Width<150)throw new Exception("card width");
+        if(All<TextBox>(n.page).First()!=editor||editor.Text!="draft")throw new Exception("draft lost while folded");
+        n.Show("โน้ต");if(n.page.Children.OfType<WrapPanel>().First(x=>"deck".Equals(x.Tag)).Children.OfType<Border>().First().Width<150)throw new Exception("card width");
         n.win.Close();
     }
     T Find<T>(string id) where T:class{return (T)win.FindName(id);}
+    static IEnumerable<T> All<T>(DependencyObject root) where T:DependencyObject{
+        foreach(var child in LogicalTreeHelper.GetChildren(root).OfType<DependencyObject>()){if(child is T)yield return (T)child;foreach(var inner in All<T>(child))yield return inner;}
+    }
     bool live; // false during --check so nothing writes the real notebook
     void Start(){Init(Services.Load());live=true;win.Show();win.Dispatcher.BeginInvoke(new Action(OfferInstall),System.Windows.Threading.DispatcherPriority.ApplicationIdle);}
     void Init(Book data) {
@@ -135,8 +137,10 @@ partial class Nocturne {
         try{return dialog.ShowDialog(win)==true;}finally{keepPanelOpen=false;}
     }
     void FoldOnDeactivate(){
-        if(!keepPanelOpen && win.IsVisible && opened)Expand(false);
+        if(!keepPanelOpen && win.IsVisible && opened && !TakesFiles())Expand(false);
     }
+    // On these pages you will switch to Explorer to grab files, so clicking away must not fold the panel.
+    bool TakesFiles(){return tab=="ชั้นวาง"||tab=="แปลงไฟล์"||tab=="ส่งไฟล์";}
     static bool Motion(){return SystemParameters.ClientAreaAnimation;}
     // Strong ease-out (close to cubic-bezier(.23,1,.32,1)); From=null hands off from the current value when interrupted.
     static DoubleAnimation Ease(double? from,double to,int ms){return new DoubleAnimation{From=from,To=to,Duration=TimeSpan.FromMilliseconds(ms),EasingFunction=new QuarticEase{EasingMode=EasingMode.EaseOut}};}
@@ -198,7 +202,7 @@ partial class Nocturne {
     void Show(string name){
         bool moved=renderedTab!=name;renderedTab=tab=name;page.Children.Clear();input=null;Hint("");
         foreach(Button btn in nav.Children){bool on=(string)btn.Tag==name||((string)btn.Tag=="เครื่องมือ"&&tools.Contains(name));btn.Background=on?Paint("#26262B"):Brushes.Transparent;btn.Foreground=Paint(on?"#F4F4F5":"#A1A1AA");}
-        if(name=="หน้าแรก")Home();else if(name=="คุย") Conversation();else if(name=="ระบบ")Machine();else if(name=="ปฏิทิน")Calendar();else if(name=="เครื่องมือ")Hub();else if(name=="ส่งไฟล์")DropPage();else if(name=="สภาพอากาศ")WeatherPage();else if(name=="แปลงหน่วย")UnitsPage();else if(name=="เวลาโลก")ClockPage();else if(name=="ข้อความ")MessagePage();else if(name=="ชั้นวาง")ShelfPage();else if(name=="AI Coding")CodingPage();else if(name=="เวลา")Timers();else if(name=="สถิติ")ScreenTime();else if(name=="แปลงไฟล์")Converter();else if(name=="คลิป")Clips();else if(name=="แอป") Apps();else if(name=="ตั้งค่า") Settings();else Notebook(name);
+        if(name=="หน้าแรก")Home();else if(name=="คุย") Conversation();else if(name=="ระบบ")Machine();else if(name=="ปฏิทิน")Calendar();else if(name=="เครื่องมือ")Hub();else if(name=="Planner")PlannerPage();else if(name=="Journal")JournalPage();else if(name=="ส่งไฟล์")DropPage();else if(name=="สภาพอากาศ")WeatherPage();else if(name=="แปลงหน่วย")UnitsPage();else if(name=="เวลาโลก")ClockPage();else if(name=="ข้อความ")MessagePage();else if(name=="ชั้นวาง")ShelfPage();else if(name=="AI Coding")CodingPage();else if(name=="เวลา")Timers();else if(name=="สถิติ")ScreenTime();else if(name=="แปลงไฟล์")Converter();else if(name=="คลิป")Clips();else if(name=="แอป") Apps();else if(name=="ตั้งค่า") Settings();else Notebook(name);
         if(moved)Find<ScrollViewer>("Scroller").ScrollToTop();
         if(moved&&Motion()){
             int turn=++fade;page.CacheMode=new BitmapCache{SnapsToDevicePixels=true};var reveal=Ease(0,1,160);
@@ -355,7 +359,7 @@ partial class Nocturne {
             Child=new TextBlock{Text=text,FontSize=11.5,Foreground=Paint(color),TextWrapping=TextWrapping.NoWrap}};
         parent.Children.Add(chip);return chip;
     }
-    void Remove(DockPanel foot,Entry item,string kind){
+    Button Remove(DockPanel foot,Entry item,string kind){
         Button remove=null;DispatcherTimer undo=null;
         remove=Styled(Action(foot,"",()=>{
             if(remove.Tag==null){remove.Tag=true;remove.Content="แตะอีกครั้งเพื่อลบ";remove.Background=Paint("#B42335");
@@ -364,7 +368,7 @@ partial class Nocturne {
             try{Services.Save(book);}catch{book.Entries.Insert(at,item);throw;}
             Show(kind);Hint("ลบแล้ว");return Done();}),"Icon");
         remove.Content=Glyph("",13);remove.ToolTip="ลบ";remove.MinHeight=28;remove.Margin=new Thickness(0);System.Windows.Automation.AutomationProperties.SetName(remove,"ลบรายการ");
-        DockPanel.SetDock(remove,Dock.Right);
+        DockPanel.SetDock(remove,Dock.Right);return remove;
     }
     // Checklist lines look like "[ ] milk" or "- [x] eggs".
     static int Box(string line){string t=line.TrimStart().TrimStart('-','*').TrimStart();return t.StartsWith("[ ]")?1:t.StartsWith("[x]",StringComparison.OrdinalIgnoreCase)?2:0;}
@@ -374,66 +378,23 @@ partial class Nocturne {
     }
     void AskWith(string name,string text,string question){fileName=name;fileText=text.Length>60000?text.Substring(text.Length-60000):text;draft=question;Show("คุย");input.Focus();}
     void Notebook(string kind){
-        bool money=kind=="บัญชี",plan=kind=="Planner",diary=kind=="Journal",memo=kind=="โน้ต";var today=DateTime.Today;
-        var entries=book.Entries.Where(x=>x.Kind==kind).Reverse();entries=plan?entries.OrderBy(x=>x.Done).ThenBy(x=>x.Day):entries.OrderByDescending(x=>x.Day);
-        int count=entries.Count(),done=entries.Count(x=>x.Done),late=plan?entries.Count(x=>!x.Done&&Day(x.Day)<today):0;
-        Title(money?"Ledger":memo?"Notes":kind,memo?count+" โน้ต   ·   คัดลอกหรือส่งให้ผู้ช่วยได้":money?"ยอดคงเหลือ   ฿ "+Balance().ToString("N2")+"   ·   "+count+" รายการ"
-            :plan?"เสร็จ "+done+" จาก "+count+(late>0?"   ·   เลยกำหนด "+late:"")
-            :"เขียนติดกัน "+Streak(entries.Select(x=>x.Day),today)+" วัน   ·   "+count+" บันทึก");
-        int form=page.Children.Count;
-        if(plan&&count>0)page.Children.Add(new ProgressBar{Height=5,Maximum=count,Value=done,Foreground=Paint("#4ADE80"),Margin=new Thickness(2,2,2,6)});
-        Label(plan?"งานใหม่":money?"ชื่อรายการ":memo?"โน้ตใหม่":"วันนี้เป็นยังไงบ้าง",15);
-        if(diary){
-            var feelings=Row();var choices=new List<Button>();
-            for(int i=0;i<moods.Length;i++){
-                string m=moods[i],c=moodColors[i];var face=new StackPanel{Orientation=Orientation.Horizontal};
-                var dot=new TextBlock{Text=mood==m?"✓":"●",Foreground=Paint(c),Margin=new Thickness(0,0,5,0)};face.Children.Add(dot);face.Children.Add(new TextBlock{Text=m});
-                var b=Action(feelings,"",()=>{mood=mood==m?null:m;
-                    for(int k=0;k<choices.Count;k++){bool on=moods[k]==mood;choices[k].Background=Paint(on?"#33333B":"#1C1C21");((TextBlock)((StackPanel)choices[k].Content).Children[0]).Text=on?"✓":"●";}return Done();});
-                b.Content=face;b.Padding=new Thickness(9,4,10,4);if(mood==m)b.Background=Paint("#33333B");choices.Add(b);
-            }
-        }
-        var note=Field("",diary||memo);if(memo)Label("ขึ้นบรรทัดด้วย [ ] เพื่อทำเช็กลิสต์ที่ติ๊กได้",11,"#8B8B94");System.Windows.Automation.AutomationProperties.SetName(note,plan?"งานใหม่":"ข้อความ");
-        DatePicker day=null;
-        if(plan){var quick=Row();foreach(int add in new[]{0,1,7}){int shift=add;Action(quick,shift==0?"วันนี้":shift==1?"พรุ่งนี้":"สัปดาห์หน้า",()=>{day.SelectedDate=today.AddDays(shift);return Done();});}}
-        else if(!memo)Label("วันที่",13,"#A1A1AA");
-        day=new DatePicker{Foreground=Brushes.White,BorderThickness=new Thickness(0),Language=System.Windows.Markup.XmlLanguage.GetLanguage("th-TH"),SelectedDate=pickDay??today,Margin=new Thickness(2)};if(!memo)page.Children.Add(day);pickDay=null;
+        bool money=kind=="บัญชี",memo=kind=="โน้ต";var today=DateTime.Today;
+        var entries=book.Entries.Where(x=>x.Kind==kind).Reverse().OrderByDescending(x=>x.Day).ToList();
+        Title(money?"Ledger":"Notes",money?"ยอดคงเหลือ   ฿ "+Balance().ToString("N2")+"   ·   "+entries.Count+" รายการ":entries.Count+" โน้ต   ·   คัดลอกหรือส่งให้ผู้ช่วยได้");
+        int form=page.Children.Count;Label(money?"ชื่อรายการ":"โน้ตใหม่",14);
+        var note=Field("",memo);if(memo)Label("ขึ้นบรรทัดด้วย [ ] เพื่อทำเช็กลิสต์ที่ติ๊กได้",11,"#8B8B94");
+        DatePicker day=new DatePicker{Foreground=Brushes.White,BorderThickness=new Thickness(0),Language=System.Windows.Markup.XmlLanguage.GetLanguage("th-TH"),SelectedDate=pickDay??today,Margin=new Thickness(2)};pickDay=null;
         TextBox amount=null;ComboBox flow=null;
-        if(money){Label("จำนวนเงิน (บาท)");amount=Field("");flow=new ComboBox{ItemsSource=new[]{"รายจ่าย","รายรับ"},SelectedIndex=0,Margin=new Thickness(3)};page.Children.Add(flow);}
+        if(money){Label("วันที่",13,"#A1A1AA");page.Children.Add(day);Label("จำนวนเงิน (บาท)");amount=Field("");flow=new ComboBox{ItemsSource=new[]{"รายจ่าย","รายรับ"},SelectedIndex=0,Margin=new Thickness(3)};page.Children.Add(flow);}
         Func<Task> save=()=>{if(String.IsNullOrWhiteSpace(note.Text)||!day.SelectedDate.HasValue)throw new Exception("กรอกข้อความและวันที่ก่อนบันทึก");
             decimal value=0;if(money&&(!Decimal.TryParse(amount.Text,NumberStyles.AllowDecimalPoint,CultureInfo.CurrentCulture,out value)||value<=0||value>999999999999m||Decimal.Round(value,2)!=value))throw new Exception("กรอกจำนวนบวก ทศนิยมไม่เกินสองตำแหน่ง");
-            var entry=new Entry{Kind=kind,Text=note.Text.Trim(),Day=Stamp(day.SelectedDate.Value),Amount=money&&flow.SelectedIndex==0?-value:value,Mood=diary?mood:null};
-            book.Entries.Add(entry);try{Services.Save(book);}catch{book.Entries.Remove(entry);throw;}mood=null;Show(kind);Hint("บันทึกแล้ว");return Done();};
-        if(plan)note.KeyDown+=async(s,e)=>{if(e.Key==System.Windows.Input.Key.Enter){e.Handled=true;await Guard(save);}};
-        var actions=Row();Action(actions,"บันทึก",save).Background=Paint("#2563EB");
-        if(plan&&count>done)Action(actions,"ให้ AI จัดลำดับ",()=>{
-            AskWith("งานค้าง.txt","วันนี้ "+Stamp(today)+"\n"+String.Join("\n",entries.Where(x=>!x.Done).Select(x=>x.Day+"  "+x.Text)),"ช่วยจัดลำดับงานเหล่านี้ว่าควรทำอะไรก่อน และแบ่งเวลาวันนี้ให้หน่อย");return Done();});
-        if(diary&&count>0)Action(actions,"สรุปสัปดาห์ด้วย AI",()=>{
-            var week=entries.Where(x=>Day(x.Day)>=today.AddDays(-6)).OrderBy(x=>x.Day).Select(x=>x.Day+(x.Mood!=null?" ("+x.Mood+")":"")+"\n"+x.Text).ToList();
-            if(week.Count==0)throw new Exception("ยังไม่มีบันทึกใน 7 วันที่ผ่านมา");
-            AskWith("บันทึก 7 วัน.txt",String.Join("\n\n",week),"ช่วยสรุปบันทึก 7 วันที่ผ่านมา อารมณ์โดยรวม สิ่งที่ทำได้ดี และสิ่งที่ควรดูแลตัวเอง");return Done();});
+            var entry=new Entry{Kind=kind,Text=note.Text.Trim(),Day=Stamp(day.SelectedDate.Value),Amount=money&&flow.SelectedIndex==0?-value:value};
+            book.Entries.Add(entry);try{Services.Save(book);}catch{book.Entries.Remove(entry);throw;}Show(kind);Hint("บันทึกแล้ว");return Done();};
+        Action(Row(),"บันทึก",save).Background=Paint("#2563EB");
         Group(form);
         foreach(var item in entries){
             int record=page.Children.Count;var date=Day(item.Day);
-            if(plan){
-                var head=new DockPanel();page.Children.Add(head);
-                var check=Styled(Action(head,"",()=>{item.Done=!item.Done;try{Services.Save(book);}catch{item.Done=!item.Done;throw;}Show(kind);return Done();}),"Icon");
-                check.Content=Glyph(item.Done?"":"",17);check.Foreground=Paint(item.Done?"#4ADE80":"#A1A1AA");check.Margin=new Thickness(-8,-2,2,0);check.VerticalAlignment=VerticalAlignment.Top;
-                check.ToolTip=item.Done?"เปิดงานอีกครั้ง":"ทำเสร็จแล้ว";System.Windows.Automation.AutomationProperties.SetName(check,(string)check.ToolTip);DockPanel.SetDock(check,Dock.Left);
-                var text=new TextBlock{Text=item.Text,FontSize=14,Foreground=Paint(item.Done?"#8B8B94":"#F4F4F5"),TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,4,0,0)};
-                if(item.Done)text.TextDecorations=TextDecorations.Strikethrough;head.Children.Add(text);
-                var foot=new DockPanel{Margin=new Thickness(0,4,0,0)};page.Children.Add(foot);Remove(foot,item,kind);
-                string color;string due=Due(item.Day,today,out color);Chip(foot,item.Done?"เสร็จแล้ว":due,item.Done?"#8B8B94":color);
-            }else if(diary){
-                var head=new StackPanel{Orientation=Orientation.Horizontal};page.Children.Add(head);
-                head.Children.Add(new TextBlock{Text=date.Day.ToString("00"),FontSize=26,FontWeight=FontWeights.SemiBold,Foreground=Brushes.White,Margin=new Thickness(0,0,9,0)});
-                var meta=new StackPanel{VerticalAlignment=VerticalAlignment.Center};head.Children.Add(meta);
-                meta.Children.Add(new TextBlock{Text=date.ToString("dddd",Thai),FontSize=12.5,Foreground=Paint("#E4E4E7")});
-                meta.Children.Add(new TextBlock{Text=date.ToString("MMM yyyy",Thai),FontSize=11.5,Foreground=Paint("#A1A1AA")});
-                Label(item.Text,14).Margin=new Thickness(2,6,2,2);
-                var foot=new DockPanel{Margin=new Thickness(0,2,0,0)};page.Children.Add(foot);Remove(foot,item,kind);
-                int feel=Array.IndexOf(moods,item.Mood);if(feel>=0)Chip(foot,item.Mood,moodColors[feel]);
-            }else if(memo){
+            if(memo){
                 var lines=item.Text.Split('\n');
                 if(!lines.Any(l=>Box(l)!=0))Label(item.Text,14).Margin=new Thickness(2,4,2,2);
                 else for(int i=0;i<lines.Length;i++){
@@ -453,8 +414,7 @@ partial class Nocturne {
                 var foot=new DockPanel{Margin=new Thickness(0,2,0,0)};page.Children.Add(foot);Remove(foot,item,kind);
                 Chip(foot,"฿ "+item.Amount.ToString("+#,##0.00;-#,##0.00"),item.Amount<0?"#F87171":"#4ADE80");
             }
-            bool overdue=plan&&!item.Done&&date<today;
-            var card=Group(record,item.Done?"#0C0C0E":overdue?"#150C0D":"#111114");if(overdue)card.BorderBrush=Paint("#3B1A1D");
+            Group(record);
         }
     }
     void Apps(){

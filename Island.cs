@@ -49,6 +49,8 @@ partial class Nocturne {
             gaze.BeginAnimation(TranslateTransform.XProperty,Ease(null,x,180));gaze.BeginAnimation(TranslateTransform.YProperty,Ease(null,y,180));};
         win.MouseLeave+=(s,e)=>{gaze.BeginAnimation(TranslateTransform.XProperty,Ease(null,0,300));gaze.BeginAnimation(TranslateTransform.YProperty,Ease(null,0,300));};
         win.AllowDrop=true;
+        // Dragging files over the folded pill springs it open on a page that takes files.
+        win.PreviewDragEnter+=(s,e)=>{if(opened||thinking||!e.Data.GetDataPresent(DataFormats.FileDrop))return;if(!TakesFiles())tab="ชั้นวาง";snap=true;try{Expand(true);}finally{snap=false;}};
         win.PreviewDragOver+=(s,e)=>{e.Effects=!thinking&&e.Data.GetDataPresent(DataFormats.FileDrop)?DragDropEffects.Copy:DragDropEffects.None;e.Handled=true;};
         win.Drop+=(s,e)=>{e.Handled=true;if(thinking||!e.Data.GetDataPresent(DataFormats.FileDrop))return;
             var paths=(string[])e.Data.GetData(DataFormats.FileDrop);
