@@ -18,7 +18,7 @@ partial class Nocturne {
     TextBlock clock,focusTime,focusNote,track,artist;
     Button focusButton,play; WrapPanel transports;
     string fileName,fileText;
-    bool readingMedia,hotkey,lookKey; int? previousLevel; int blinks; ScaleTransform blink;
+    bool readingMedia,hotkey,lookKey,talkKey; int? previousLevel; int blinks; ScaleTransform blink;
     DateTime hudUntil,mediaCheck;
     System.Management.ManagementEventWatcher lightWatcher;
     bool mediaKeysOnly;
@@ -37,7 +37,7 @@ partial class Nocturne {
     void LevelFlash(string label,int level){
         var bar=Find<ProgressBar>("HudBar");bar.Value=level;bar.Visibility=Visibility.Visible;Flash(label+"  "+level+"%",3);
     }
-    const int HotId=0x4E43,LookId=0x4E44;
+    const int HotId=0x4E43,LookId=0x4E44,TalkId=0x4E45;
     [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr hwnd,int id,uint modifiers,uint vk);
     [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr hwnd,int id);
 
@@ -51,19 +51,22 @@ partial class Nocturne {
         win.AllowDrop=true;
         win.PreviewDragOver+=(s,e)=>{e.Effects=!thinking&&e.Data.GetDataPresent(DataFormats.FileDrop)?DragDropEffects.Copy:DragDropEffects.None;e.Handled=true;};
         win.Drop+=(s,e)=>{e.Handled=true;if(thinking||!e.Data.GetDataPresent(DataFormats.FileDrop))return;
-            var paths=(string[])e.Data.GetData(DataFormats.FileDrop);tab="คุย";Expand(true);
+            var paths=(string[])e.Data.GetData(DataFormats.FileDrop);
+            if(paths.All(IsImage)){tab="แปลงไฟล์";Expand(true);AddImages(paths);return;}
+            tab="คุย";Expand(true);
             try{if(paths.Length!=1)throw new IOException("เลือกไฟล์ข้อความครั้งละหนึ่งไฟล์");Attach(paths[0]);}catch(Exception ex){Hint(ex.Message);}};
         win.SourceInitialized+=(s,e)=>{
             var source=(HwndSource)PresentationSource.FromVisual(win);
-            hotkey=RegisterHotKey(source.Handle,HotId,0x4003,0x20);lookKey=RegisterHotKey(source.Handle,LookId,0x4003,0x53);AddClipboardFormatListener(source.Handle);
+            hotkey=RegisterHotKey(source.Handle,HotId,0x4003,0x20);lookKey=RegisterHotKey(source.Handle,LookId,0x4003,0x53);talkKey=RegisterHotKey(source.Handle,TalkId,0x4003,0x4A);AddClipboardFormatListener(source.Handle);
             source.AddHook(delegate(IntPtr h,int msg,IntPtr wp,IntPtr lp,ref bool handled){
                 if(msg==0x312&&wp.ToInt32()==HotId){bool open=!opened;snap=true;try{Expand(open);}finally{snap=false;}if(open)win.Activate();handled=true;}
                 else if(msg==0x312&&wp.ToInt32()==LookId){handled=true;var ignored=AskAboutScreen();}
+                else if(msg==0x312&&wp.ToInt32()==TalkId){handled=true;OpenTalk();}
                 else if(msg==0x031D)win.Dispatcher.BeginInvoke(new Action(ClipboardChanged));
                 return IntPtr.Zero;});
-            source.Disposed+=(a,b)=>{hotkey=lookKey=false;};
+            source.Disposed+=(a,b)=>{hotkey=lookKey=talkKey=false;};
         };
-        win.Closing+=(s,e)=>{if(hotkey)UnregisterHotKey(new WindowInteropHelper(win).Handle,HotId);if(lookKey)UnregisterHotKey(new WindowInteropHelper(win).Handle,LookId);pulse.Stop();if(lightWatcher!=null){lightWatcher.Dispose();lightWatcher=null;}};
+        win.Closing+=(s,e)=>{if(live&&unsaved>0)try{Services.Save(book);}catch{}if(talkKey)UnregisterHotKey(new WindowInteropHelper(win).Handle,TalkId);if(hotkey)UnregisterHotKey(new WindowInteropHelper(win).Handle,HotId);if(lookKey)UnregisterHotKey(new WindowInteropHelper(win).Handle,LookId);pulse.Stop();if(lightWatcher!=null){lightWatcher.Dispose();lightWatcher=null;}};
         pulse.Tick+=(s,e)=>Tick();win.Loaded+=(s,e)=>{WatchBrightness();Tick();Greet();pulse.Start();};
     }
     Task AskAboutScreen(){
@@ -101,18 +104,21 @@ partial class Nocturne {
             shut.KeyFrames.Add(new EasingDoubleKeyFrame(.1,KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(90))));shut.KeyFrames.Add(new EasingDoubleKeyFrame(1,KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(230))));
             blink.BeginAnimation(ScaleTransform.ScaleYProperty,shut);}
         if(book.FocusEnd>0 && left==0){
-            book.FocusEnd=0;book.FocusLeft=0;try{Services.Save(book);}catch(Exception ex){Hint(ex.Message);}
-            Flash("ครบเวลาโฟกัสแล้ว",8);System.Media.SystemSounds.Asterisk.Play();
+            book.FocusEnd=0;book.FocusLeft=0;FinishFocus();try{Services.Save(book);}catch(Exception ex){Hint(ex.Message);}
+            System.Media.SystemSounds.Asterisk.Play();
         }
+        TimerTick(now);TrackUsage();
+        if(QuickOn()&&now>quickUntil&&!quick.IsKeyboardFocusWithin&&!quick.IsMouseOver&&!thinking&&!recording&&listener==null)HideQuick();
         if(book.LevelHud){try{var level=AudioLevel.Read();if(level.HasValue&&previousLevel.HasValue&&level!=previousLevel)LevelFlash("เสียง",level.Value);previousLevel=level;}catch{previousLevel=null;}}
         else previousLevel=null;
         string timer=Duration(left>0?left:FocusLength());
         if(now>=hudUntil)Find<ProgressBar>("HudBar").Visibility=Visibility.Collapsed;
         int busy=(int)Math.Max(0,(now-busySince).TotalSeconds);string since=(busy/60)+":"+(busy%60).ToString("00");
-        if(now>=hudUntil)mode.Text=recording||listener!=null?"● กำลังฟัง "+since:thinking?"✱ กำลังคิด "+since:book.FocusEnd>0?timer:book.FocusLeft>0?"พัก "+timer:(book.AutoScreen?"◉ ":"")+book.Persona.ToUpperInvariant();
+        if(now>=hudUntil)mode.Text=recording||listener!=null?"● กำลังฟัง "+since:thinking?"✱ กำลังคิด "+since:book.FocusEnd>0?timer:book.BreakEnd>0?"พัก "+Duration((int)Math.Max(0,Math.Ceiling((book.BreakEnd-now.Ticks)/(double)TimeSpan.TicksPerSecond)))
+            :watchStart.HasValue?"⏱ "+Clock(Elapsed()):book.FocusLeft>0?"หยุด "+timer:(book.AutoScreen?"◉ ":"")+book.Persona.ToUpperInvariant();
         string eye=thinking?"#FBBF24":recording||listener!=null?"#F87171":now<doneUntil?"#4ADE80":book.Persona=="Trickster"?"#FBCFE8":"#F4F4F5";
         if(eye!=eyeColor){eyeColor=eye;((System.Windows.Shapes.Path)Find<Canvas>("Eyes").Children[0]).Fill=Paint(eye);}
-        if(drawer.Visibility!=Visibility.Visible&&Math.Abs(win.Width-Math.Min(Pill(),SystemParameters.WorkArea.Width))>1)Place();
+        if(drawer.Visibility!=Visibility.Visible&&Math.Abs(win.Width-Math.Min(Folded(),SystemParameters.WorkArea.Width))>1)Place();
         if(book.AutoScreen&&!opened&&!grabbing&&now>=frameDue){frameDue=now.AddSeconds(4);GrabFrame();}
         if(clock!=null)clock.Text=DateTime.Now.ToString("ddd d MMM  HH:mm",System.Globalization.CultureInfo.GetCultureInfo("th-TH"));
         if(tab=="ระบบ"&&drawer.Visibility==Visibility.Visible)RefreshMachine();
@@ -124,6 +130,7 @@ partial class Nocturne {
     }
     void Flash(string text,int seconds){mode.Text=text;hudUntil=DateTime.UtcNow.AddSeconds(seconds);}
     // The pill widens while something is running so the live status fits.
+    double Folded(){return QuickOn()?460:Pill();}
     double Pill(){return thinking||recording||listener!=null||DateTime.UtcNow<hudUntil?300:236;}
     TextBlock Spinner(){
         var g=Glyph("\uE895");if(!Motion())return g;

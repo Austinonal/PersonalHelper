@@ -131,18 +131,26 @@ partial class Nocturne {
             if(opened&&tab=="คลิป")Show(tab);
         }catch(ExternalException){} // another app is holding the clipboard; skip this copy
     }
+    string clipFilter="ทั้งหมด";
+    static bool IsLink(string text){Uri u;string t=(text??"").Trim();return t.Length>0&&!t.Any(Char.IsWhiteSpace)&&Uri.TryCreate(t,UriKind.Absolute,out u)&&(u.Scheme==Uri.UriSchemeHttp||u.Scheme==Uri.UriSchemeHttps);}
+    void SaveLink(string text){
+        string t=(text??"").Trim();if(!IsLink(t))throw new Exception("ใส่ลิงก์ที่ขึ้นต้นด้วย http:// หรือ https://");if(book.Links.Contains(t))throw new Exception("บันทึกลิงก์นี้แล้ว");
+        book.Links.Insert(0,t);try{Services.Save(book);}catch{book.Links.Remove(t);throw;}Hint("บันทึกลิงก์แล้ว · ดูได้ที่หน้าแอป");
+    }
     void Clips(){
         Title("Clipboard",book.NoClips?"ปิดการเก็บประวัติอยู่":"คัดลอกล่าสุด "+clips.Count+" รายการ · เก็บในหน่วยความจำ ล้างเมื่อปิดโปรแกรม");
         int control=page.Children.Count;
         Toggle("เก็บประวัติคัดลอก","ข้ามข้อความจากโปรแกรมจัดการรหัสผ่าน",!book.NoClips,v=>{book.NoClips=!v;if(!v)clips.Clear();Services.Save(book);Show(tab);});
+        var filters=Row();foreach(var f in new[]{"ทั้งหมด","ข้อความ","ลิงก์"}){string kind=f;var chip=Action(filters,kind,()=>{clipFilter=kind;Show(tab);return Done();});chip.MinHeight=26;chip.FontSize=12;if(kind==clipFilter)chip.Background=Paint("#33333B");}
         if(clips.Count>0)Action(Row(),"ล้างทั้งหมด",()=>{clips.Clear();Show(tab);return Done();});
         Group(control);
-        foreach(var saved in clips.ToList()){
+        foreach(var saved in clips.Where(x=>clipFilter=="ทั้งหมด"||(clipFilter=="ลิงก์")==IsLink(x)).ToList()){
             string text=saved;int card=page.Children.Count;
             var preview=Label(text.Length>280?text.Substring(0,280)+"…":text,13);preview.MaxHeight=72;preview.TextTrimming=TextTrimming.CharacterEllipsis;
             var row=Row();
             Action(row,"คัดลอก",()=>{Clipboard.SetText(text);Hint("คัดลอกแล้ว");return Done();});
             Action(row,"ถามผู้ช่วย",()=>{draft=text;Show("คุย");input.Focus();return Done();});
+            if(IsLink(text)){Action(row,"เปิด",()=>{Services.Open(text.Trim());return Done();});Action(row,"บันทึกลิงก์",()=>{SaveLink(text);return Done();});}
             Action(row,"ลบ",()=>{clips.Remove(text);Show(tab);return Done();});
             Group(card);
         }
