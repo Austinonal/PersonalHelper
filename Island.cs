@@ -102,7 +102,7 @@ partial class Nocturne {
             blink.BeginAnimation(ScaleTransform.ScaleYProperty,shut);}
         if(book.FocusEnd>0 && left==0){
             book.FocusEnd=0;book.FocusLeft=0;try{Services.Save(book);}catch(Exception ex){Hint(ex.Message);}
-            Flash("ครบเวลาโฟกัสแล้ว",8);
+            Flash("ครบเวลาโฟกัสแล้ว",8);System.Media.SystemSounds.Asterisk.Play();
         }
         if(book.LevelHud){try{var level=AudioLevel.Read();if(level.HasValue&&previousLevel.HasValue&&level!=previousLevel)LevelFlash("เสียง",level.Value);previousLevel=level;}catch{previousLevel=null;}}
         else previousLevel=null;
