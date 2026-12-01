@@ -66,7 +66,7 @@ partial class Nocturne {
                 return IntPtr.Zero;});
             source.Disposed+=(a,b)=>{hotkey=lookKey=talkKey=false;};
         };
-        win.Closing+=(s,e)=>{if(live&&unsaved>0)try{Services.Save(book);}catch{}if(talkKey)UnregisterHotKey(new WindowInteropHelper(win).Handle,TalkId);if(hotkey)UnregisterHotKey(new WindowInteropHelper(win).Handle,HotId);if(lookKey)UnregisterHotKey(new WindowInteropHelper(win).Handle,LookId);pulse.Stop();if(lightWatcher!=null){lightWatcher.Dispose();lightWatcher=null;}};
+        win.Closing+=(s,e)=>{StopDrop();if(live&&unsaved>0)try{Services.Save(book);}catch{}if(talkKey)UnregisterHotKey(new WindowInteropHelper(win).Handle,TalkId);if(hotkey)UnregisterHotKey(new WindowInteropHelper(win).Handle,HotId);if(lookKey)UnregisterHotKey(new WindowInteropHelper(win).Handle,LookId);pulse.Stop();if(lightWatcher!=null){lightWatcher.Dispose();lightWatcher=null;}};
         pulse.Tick+=(s,e)=>Tick();win.Loaded+=(s,e)=>{WatchBrightness();Tick();Greet();pulse.Start();};
     }
     Task AskAboutScreen(){
@@ -115,12 +115,14 @@ partial class Nocturne {
         if(now>=hudUntil)Find<ProgressBar>("HudBar").Visibility=Visibility.Collapsed;
         int busy=(int)Math.Max(0,(now-busySince).TotalSeconds);string since=(busy/60)+":"+(busy%60).ToString("00");
         if(now>=hudUntil)mode.Text=recording||listener!=null?"● กำลังฟัง "+since:thinking?"✱ กำลังคิด "+since:book.FocusEnd>0?timer:book.BreakEnd>0?"พัก "+Duration((int)Math.Max(0,Math.Ceiling((book.BreakEnd-now.Ticks)/(double)TimeSpan.TicksPerSecond)))
-            :watchStart.HasValue?"◷ "+Clock(Elapsed()):book.FocusLeft>0?"หยุด "+timer:(book.AutoScreen?"◉ ":"")+book.Persona.ToUpperInvariant();
+            :countdownEnd.HasValue?"◔ "+Clock(countdownEnd.Value-now):watchStart.HasValue?"◷ "+Clock(Elapsed()):book.FocusLeft>0?"หยุด "+timer:(book.AutoScreen?"◉ ":"")+book.Persona.ToUpperInvariant();
         string eye=thinking?"#FBBF24":recording||listener!=null?"#F87171":now<doneUntil?"#4ADE80":book.Persona=="Trickster"?"#FBCFE8":"#F4F4F5";
         if(eye!=eyeColor){eyeColor=eye;((System.Windows.Shapes.Path)Find<Canvas>("Eyes").Children[0]).Fill=Paint(eye);}
         if(drawer.Visibility!=Visibility.Visible&&Math.Abs(win.Width-Math.Min(Folded(),SystemParameters.WorkArea.Width))>1)Place();
         if(book.AutoScreen&&!opened&&!grabbing&&now>=frameDue){frameDue=now.AddSeconds(4);GrabFrame();}
-        if(clock!=null)clock.Text=DateTime.Now.ToString("ddd d MMM  HH:mm",System.Globalization.CultureInfo.GetCultureInfo("th-TH"));
+        if(clock!=null){var power=System.Windows.Forms.SystemInformation.PowerStatus;bool battery=!power.BatteryChargeStatus.HasFlag(System.Windows.Forms.BatteryChargeStatus.NoSystemBattery);
+            clock.Text=DateTime.Now.ToString("ddd d MMM  HH:mm",System.Globalization.CultureInfo.GetCultureInfo("th-TH"))+(battery?"  ·  "+(power.PowerLineStatus==System.Windows.Forms.PowerLineStatus.Online?"ชาร์จ ":"")+Math.Round(power.BatteryLifePercent*100)+"%":"");}
+        if(drop!=null&&now>dropUntil){StopDrop();Flash("ปิด Drop แล้ว",5);if(opened&&tab=="ส่งไฟล์")Show(tab);}
         if(tab=="ระบบ"&&drawer.Visibility==Visibility.Visible)RefreshMachine();
         if(tab!="หน้าแรก"||drawer.Visibility!=Visibility.Visible)return;
         if(focusTime!=null)focusTime.Text=timer;

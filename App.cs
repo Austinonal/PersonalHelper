@@ -27,9 +27,9 @@ partial class Nocturne {
     // Seven labelled tabs in the dock; everything else lives in the Tools hub so the dock stays readable.
     static readonly string[] tabs={"หน้าแรก","คุย","ปฏิทิน","Planner","Journal","เครื่องมือ","ตั้งค่า"};
     static readonly string[] tabIcons={"\uE80F","\uE8BD","\uE787","\uE9D5","\uE70B","\uE71D","\uE713"};
-    static readonly string[] tools={"โน้ต","บัญชี","คลิป","เวลา","สถิติ","แปลงไฟล์","ระบบ","แอป"};
-    static readonly string[] toolIcons={"\uE70F","\uE8C7","\uE77F","\uE916","\uE9D9","\uE8B9","\uE7F4","\uE8A7"};
-    static readonly string[] toolNotes={"จดเร็ว ๆ","รายรับรายจ่าย","ประวัติคัดลอก","Pomodoro · จับเวลา","เวลาใช้งานแอป","รูปเป็น JPG PNG PDF","สเปค CPU RAM","เปิดแอป · ลิงก์"};
+    static readonly string[] tools={"โน้ต","บัญชี","คลิป","ส่งไฟล์","เวลา","สถิติ","แปลงไฟล์","ระบบ","แอป"};
+    static readonly string[] toolIcons={"\uE70F","\uE8C7","\uE77F","\uE724","\uE916","\uE9D9","\uE8B9","\uE7F4","\uE8A7"};
+    static readonly string[] toolNotes={"จดเร็ว ๆ","รายรับรายจ่าย","ประวัติคัดลอก","มือถือ ⇄ คอม","Pomodoro · จับเวลา","เวลาใช้งานแอป","รูปเป็น JPG PNG PDF","สเปค CPU RAM","เปิดแอป · ลิงก์"};
     static readonly FontFamily Icons=new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets");
     static TextBlock Glyph(string code,double size=15){return new TextBlock{Text=code,FontFamily=Icons,FontSize=size,HorizontalAlignment=HorizontalAlignment.Center,TextWrapping=TextWrapping.NoWrap};}
     Button Styled(Button button,string style){button.Style=(Style)win.FindResource(style);return button;}
@@ -62,6 +62,7 @@ partial class Nocturne {
             foreach(var h in heads)if(!File.ReadAllBytes(ConvertImage(png,h.Key,80,100)).Take(h.Value.Length).SequenceEqual(h.Value))throw new Exception("convert "+h.Key);
             ConvertImage(png,"PNG",80,50);if(!File.Exists(Path.Combine(folder,"dot-nocturne (2).png")))throw new Exception("convert keeps existing files");
         }finally{Directory.Delete(folder,true);}
+        if(DropServer.SafeName("../../a.exe")!="a.exe"||DropServer.SafeName("x\\y:z.txt")!="y_z.txt"||DropServer.SafeName("NUL.txt")!="_NUL.txt"||Qr.Encode("hi").GetLength(0)!=21)throw new Exception("drop");
         if(Size(512)!="512 B"||Size(1610612736)!="1.5 GB"||Busy(25,100)!=75||Busy(5,0)!=0)throw new Exception("machine");
         var keys=new List<string>{"AIzaSyA-1234567890abcdefgh"};bool duplicate=false,spaced=false;
         try{Services.CleanKey(" AIzaSyA-1234567890abcdefgh ",keys);}catch{duplicate=true;}
@@ -182,7 +183,7 @@ partial class Nocturne {
     void Show(string name){
         bool moved=renderedTab!=name;renderedTab=tab=name;page.Children.Clear();input=null;Hint("");
         foreach(Button btn in nav.Children){bool on=(string)btn.Tag==name||((string)btn.Tag=="เครื่องมือ"&&tools.Contains(name));btn.Background=on?Paint("#26262B"):Brushes.Transparent;btn.Foreground=Paint(on?"#F4F4F5":"#A1A1AA");}
-        if(name=="หน้าแรก")Home();else if(name=="คุย") Conversation();else if(name=="ระบบ")Machine();else if(name=="ปฏิทิน")Calendar();else if(name=="เครื่องมือ")Hub();else if(name=="เวลา")Timers();else if(name=="สถิติ")ScreenTime();else if(name=="แปลงไฟล์")Converter();else if(name=="คลิป")Clips();else if(name=="แอป") Apps();else if(name=="ตั้งค่า") Settings();else Notebook(name);
+        if(name=="หน้าแรก")Home();else if(name=="คุย") Conversation();else if(name=="ระบบ")Machine();else if(name=="ปฏิทิน")Calendar();else if(name=="เครื่องมือ")Hub();else if(name=="ส่งไฟล์")DropPage();else if(name=="เวลา")Timers();else if(name=="สถิติ")ScreenTime();else if(name=="แปลงไฟล์")Converter();else if(name=="คลิป")Clips();else if(name=="แอป") Apps();else if(name=="ตั้งค่า") Settings();else Notebook(name);
         if(moved)Find<ScrollViewer>("Scroller").ScrollToTop();
         if(moved&&Motion())page.BeginAnimation(UIElement.OpacityProperty,Ease(.35,1,140));
     }
