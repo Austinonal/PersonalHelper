@@ -23,7 +23,7 @@ public class Book {
     public long FocusEnd; public int FocusLeft;
     public bool Whisper; public string Model="", Persona="Muse", Client="", Secret="", Refresh="", Voice="";
     public List<string> Keys=new List<string>(); public string GeminiModel="gemini-flash-latest";
-    public bool Ollama, AutoScreen, Mute, NoClips;
+    public bool Ollama, AutoScreen, Mute, NoClips; public int FocusMinutes=25;
 }
 public static class Services {
     public static JavaScriptSerializer Json = new JavaScriptSerializer { MaxJsonLength=8388608 };
@@ -150,13 +150,28 @@ public static class Services {
             }
         } finally {listener.Stop();}
     }
-    public static async Task<string> Google(Book book,bool mail) {
+    static async Task<string> Token(Book book) {
         if(String.IsNullOrEmpty(book.Refresh)) throw new Exception("เชื่อมบัญชี Google ที่หน้าแอปก่อน");
         dynamic auth=await Request(TokenUrl,new FormUrlEncodedContent(new Dictionary<string,string>{{"client_id",book.Client},{"client_secret",book.Secret},{"refresh_token",book.Refresh},{"grant_type","refresh_token"}}));
-        string token=auth["access_token"];
+        return (string)auth["access_token"];
+    }
+    // Each event is {yyyy-MM-dd, HH:mm or "" for all-day, title} in local time.
+    public static async Task<List<string[]>> Events(Book book,DateTime from,DateTime? to,int max) {
+        string token=await Token(book);
+        dynamic data=await Request("https://www.googleapis.com/calendar/v3/calendars/primary/events?singleEvents=true&orderBy=startTime&maxResults="+max+"&timeMin="+Uri.EscapeDataString(from.ToUniversalTime().ToString("o"))
+            +(to.HasValue?"&timeMax="+Uri.EscapeDataString(to.Value.ToUniversalTime().ToString("o")):""),null,token);
+        var list=new List<string[]>();
+        if(data.ContainsKey("items")) foreach(dynamic ev in data["items"]) {
+            dynamic start=ev["start"]; bool timed=start.ContainsKey("dateTime");
+            DateTime at=timed?DateTimeOffset.Parse((string)start["dateTime"],System.Globalization.CultureInfo.InvariantCulture).LocalDateTime:DateTime.ParseExact((string)start["date"],"yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture);
+            list.Add(new[]{at.ToString("yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture),timed?at.ToString("HH:mm",System.Globalization.CultureInfo.InvariantCulture):"",ev.ContainsKey("summary")?(string)ev["summary"]:"นัดหมาย"});
+        }
+        return list;
+    }
+    public static async Task<string> Google(Book book,bool mail) {
         var lines=new List<string>();
         if(mail) {
-            string root="https://gmail.googleapis.com/gmail/v1/users/me/messages";
+            string token=await Token(book),root="https://gmail.googleapis.com/gmail/v1/users/me/messages";
             dynamic data=await Request(root+"?labelIds=INBOX&maxResults=5",null,token);
             if(data.ContainsKey("messages")) foreach(dynamic item in data["messages"]) {
                 dynamic msg=await Request(root+"/"+Uri.EscapeDataString((string)item["id"])+"?format=metadata&metadataHeaders=Subject",null,token);
@@ -164,13 +179,7 @@ public static class Services {
                 if(msg["payload"].ContainsKey("headers")) foreach(dynamic h in msg["payload"]["headers"]) if(String.Equals((string)h["name"],"Subject",StringComparison.OrdinalIgnoreCase)) title=h["value"];
                 lines.Add(title);
             }
-        } else {
-            dynamic data=await Request("https://www.googleapis.com/calendar/v3/calendars/primary/events?singleEvents=true&orderBy=startTime&maxResults=10&timeMin="+Uri.EscapeDataString(DateTime.UtcNow.ToString("o")),null,token);
-            foreach(dynamic ev in data["items"]) {
-                dynamic start=ev["start"]; string time=start.ContainsKey("dateTime")?DateTimeOffset.Parse((string)start["dateTime"]).ToLocalTime().ToString("dd MMM HH:mm"):(string)start["date"];
-                lines.Add(time+"   "+(ev.ContainsKey("summary")?ev["summary"]:"นัดหมาย"));
-            }
-        }
+        } else foreach(var ev in await Events(book,DateTime.Now,null,10)) lines.Add(ev[0]+" "+ev[1]+"   "+ev[2]);
         return lines.Count==0?"ไม่มีรายการ":String.Join("\n",lines);
     }
 }

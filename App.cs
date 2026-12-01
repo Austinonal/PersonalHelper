@@ -24,8 +24,8 @@ partial class Nocturne {
     readonly List<KeyValuePair<string,string>> turns=new List<KeyValuePair<string,string>>();
     int fold; ScaleTransform shellScale; TranslateTransform pageShift;
     DateTime busySince,doneUntil,frameDue; string frame,eyeColor; bool grabbing; RotateTransform spin;
-    static readonly string[] tabs={"หน้าแรก","คุย","Planner","Journal","บัญชี","คลิป","ระบบ","แอป","ตั้งค่า"};
-    static readonly string[] tabIcons={"\uE80F","\uE8BD","\uE9D5","\uE70B","\uE8C7","\uE77F","\uE7F4","\uE71D","\uE713"};
+    static readonly string[] tabs={"หน้าแรก","คุย","ปฏิทิน","Planner","Journal","บัญชี","คลิป","ระบบ","แอป","ตั้งค่า"};
+    static readonly string[] tabIcons={"\uE80F","\uE8BD","\uE787","\uE9D5","\uE70B","\uE8C7","\uE77F","\uE7F4","\uE71D","\uE713"};
     static readonly FontFamily Icons=new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets");
     static TextBlock Glyph(string code,double size=15){return new TextBlock{Text=code,FontFamily=Icons,FontSize=size,HorizontalAlignment=HorizontalAlignment.Center,TextWrapping=TextWrapping.NoWrap};}
     Button Styled(Button button,string style){button.Style=(Style)win.FindResource(style);return button;}
@@ -48,6 +48,7 @@ partial class Nocturne {
         var day0=new DateTime(2026,12,3);string tone;
         if(Due("2026-12-01",day0,out tone)!="เลยกำหนด 2 วัน"||tone!="#F87171"||Due("2026-12-03",day0,out tone)!="วันนี้"||Due("2026-12-04",day0,out tone)!="พรุ่งนี้")throw new Exception("due");
         if(Streak(new[]{"2026-12-03","2026-12-02","2026-12-01","2026-11-29"},day0)!=3||Streak(new[]{"2026-12-02"},day0)!=1||Streak(new[]{"2026-11-30"},day0)!=0)throw new Exception("streak");
+        if(GridStart(new DateTime(2026,12,1))!=new DateTime(2026,11,29)||GridStart(new DateTime(2026,11,1))!=new DateTime(2026,11,1))throw new Exception("calendar");
         if(Size(512)!="512 B"||Size(1610612736)!="1.5 GB"||Busy(25,100)!=75||Busy(5,0)!=0)throw new Exception("machine");
         var keys=new List<string>{"AIzaSyA-1234567890abcdefgh"};bool duplicate=false,spaced=false;
         try{Services.CleanKey(" AIzaSyA-1234567890abcdefgh ",keys);}catch{duplicate=true;}
@@ -165,7 +166,7 @@ partial class Nocturne {
     void Show(string name){
         bool moved=renderedTab!=name;renderedTab=tab=name;page.Children.Clear();input=null;Hint("");
         foreach(Button btn in nav.Children){bool on=(string)btn.Tag==name;btn.Background=on?Paint("#222227"):Brushes.Transparent;((StackPanel)btn.Content).Children[1].Visibility=on?Visibility.Visible:Visibility.Collapsed;}
-        if(name=="หน้าแรก")Home();else if(name=="คุย") Conversation();else if(name=="ระบบ")Machine();else if(name=="คลิป")Clips();else if(name=="แอป") Apps();else if(name=="ตั้งค่า") Settings();else Notebook(name);
+        if(name=="หน้าแรก")Home();else if(name=="คุย") Conversation();else if(name=="ระบบ")Machine();else if(name=="ปฏิทิน")Calendar();else if(name=="คลิป")Clips();else if(name=="แอป") Apps();else if(name=="ตั้งค่า") Settings();else Notebook(name);
         if(moved)Find<ScrollViewer>("Scroller").ScrollToTop();
         if(moved&&Motion()){page.BeginAnimation(UIElement.OpacityProperty,Ease(0,1,200));pageShift.BeginAnimation(TranslateTransform.YProperty,Ease(8,0,240));}
     }
