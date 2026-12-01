@@ -23,8 +23,9 @@ public class Book {
     public long FocusEnd; public int FocusLeft;
     public bool Whisper; public string Model="", Persona="Muse", Client="", Secret="", Refresh="", Voice="";
     public List<string> Keys=new List<string>(); public string GeminiModel="gemini-flash-latest";
-    public bool Ollama, AutoScreen, Mute, NoClips, NoTracking, AutoBreak=true; public int FocusMinutes=25, Pomodoros, Water; public long BreakEnd; public string PomodoroDay="";
-    public List<string> Links=new List<string>(); public Dictionary<string,Dictionary<string,int>> Usage=new Dictionary<string,Dictionary<string,int>>();
+    public bool Ollama, AutoScreen, Mute, NoClips, NoTracking, AutoBreak=true; public bool InstallAsked; public int FocusMinutes=25, Pomodoros, Water, Limit; public string LimitWarned=""; public long BreakEnd; public string PomodoroDay="";
+    public List<string> Links=new List<string>(),Zones=new List<string>(),Pins=new List<string>(),Shelf=new List<string>();
+    public string City="กรุงเทพมหานคร"; public double Lat=13.7563, Lon=100.5018; public bool Fahrenheit; public Dictionary<string,Dictionary<string,int>> Usage=new Dictionary<string,Dictionary<string,int>>();
 }
 public static class Services {
     public static JavaScriptSerializer Json = new JavaScriptSerializer { MaxJsonLength=8388608 };

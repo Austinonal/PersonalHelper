@@ -27,7 +27,12 @@ partial class Nocturne {
     void ShowQuick(string who,string text,bool reveal){
         if(opened)return;
         if(typing!=null)typing.Stop();
-        quickWho.Text=who;quick.Visibility=Visibility.Visible;quickUntil=DateTime.UtcNow.AddSeconds(30);Place();
+        quickWho.Text=who;quickUntil=DateTime.UtcNow.AddSeconds(30);
+        if(quick.Visibility!=Visibility.Visible){
+            quick.Visibility=Visibility.Visible;Place();
+            if(Motion()){var grow=new System.Windows.Media.ScaleTransform(.96,.96);quick.RenderTransformOrigin=new Point(.5,0);quick.RenderTransform=grow; // grows out of the pill above it
+                quick.BeginAnimation(UIElement.OpacityProperty,Ease(0,1,180));grow.BeginAnimation(System.Windows.Media.ScaleTransform.ScaleXProperty,Ease(.96,1,200));grow.BeginAnimation(System.Windows.Media.ScaleTransform.ScaleYProperty,Ease(.96,1,200));}
+        }
         var scroll=Find<ScrollViewer>("QuickScroll");
         if(!reveal||!Motion()){quickText.Text=text;scroll.ScrollToTop();return;}
         int shown=0;quickText.Text="";

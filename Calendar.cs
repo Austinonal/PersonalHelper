@@ -11,6 +11,11 @@ partial class Nocturne {
     readonly Dictionary<string,List<string[]>> events=new Dictionary<string,List<string[]>>();
     bool loadingEvents;
     static readonly string[] weekdays={"อา","จ","อ","พ","พฤ","ศ","ส"};
+    // shortcut: fixed-date Thai holidays only; มาฆบูชา วิสาขบูชา อาสาฬหบูชา follow the lunar calendar and need a yearly table.
+    static readonly Dictionary<string,string> holidays=new Dictionary<string,string>{{"01-01","วันขึ้นปีใหม่"},{"04-06","วันจักรี"},{"04-13","วันสงกรานต์"},{"04-14","วันสงกรานต์"},{"04-15","วันสงกรานต์"},
+        {"05-01","วันแรงงาน"},{"05-04","วันฉัตรมงคล"},{"06-03","วันเฉลิมพระชนมพรรษาพระราชินี"},{"07-28","วันเฉลิมพระชนมพรรษา ร.10"},{"08-12","วันแม่แห่งชาติ"},
+        {"10-13","วันนวมินทรมหาราช"},{"10-23","วันปิยมหาราช"},{"12-05","วันพ่อแห่งชาติ"},{"12-10","วันรัฐธรรมนูญ"},{"12-31","วันสิ้นปี"}};
+    static string Holiday(DateTime day){string name;return holidays.TryGetValue(day.ToString("MM-dd",System.Globalization.CultureInfo.InvariantCulture),out name)?name:null;}
     // Sunday-first grid, as Thai wall calendars are laid out.
     static DateTime GridStart(DateTime month){return month.AddDays(-(int)month.DayOfWeek);}
     static string MonthKey(DateTime day){return day.ToString("yyyy-MM",System.Globalization.CultureInfo.InvariantCulture);}
@@ -36,7 +41,7 @@ partial class Nocturne {
         Mini(arrows,"","เดือนก่อน",()=>{calMonth=calMonth.AddMonths(-1);Show(tab);return Done();});
         var back=Action(arrows,"วันนี้",()=>{calDay=today;calMonth=new DateTime(today.Year,today.Month,1);Show(tab);return Done();});back.MinHeight=28;back.Padding=new Thickness(9,2,9,2);back.FontSize=12;
         Mini(arrows,"","เดือนถัดไป",()=>{calMonth=calMonth.AddMonths(1);Show(tab);return Done();});
-        head.Children.Add(new TextBlock{Text=calMonth.ToString("MMMM yyyy",Thai),FontSize=15,FontWeight=FontWeights.SemiBold,Foreground=Brushes.White});
+        head.Children.Add(new TextBlock{Text=calMonth.ToString("MMMM yyyy",Thai),FontSize=14,FontWeight=FontWeights.SemiBold,Foreground=Brushes.White});
         var grid=new UniformGrid{Columns=7};page.Children.Add(grid);
         foreach(var w in weekdays)grid.Children.Add(new TextBlock{Text=w,FontSize=11,Foreground=Paint("#8B8B94"),HorizontalAlignment=HorizontalAlignment.Center,Margin=new Thickness(0,2,0,2)});
         var marked=new HashSet<string>(book.Entries.Where(x=>x.Kind=="Planner"&&!x.Done).Select(x=>x.Day));
@@ -45,13 +50,13 @@ partial class Nocturne {
         for(int i=0;i<42;i++){
             var date=start.AddDays(i);bool inMonth=date.Month==calMonth.Month,isToday=date==today,picked=date==calDay;
             var face=new StackPanel();
-            face.Children.Add(new TextBlock{Text=date.Day.ToString(),FontSize=12,HorizontalAlignment=HorizontalAlignment.Center,Foreground=Paint(isToday?"#0A0A0B":inMonth?"#F4F4F5":"#52525B")});
-            face.Children.Add(new TextBlock{Text="•",FontSize=10,HorizontalAlignment=HorizontalAlignment.Center,Margin=new Thickness(0,-5,0,-3),Foreground=Paint(isToday?"#0A0A0B":"#60A5FA"),
+            face.Children.Add(new TextBlock{Text=date.Day.ToString(),FontSize=12,HorizontalAlignment=HorizontalAlignment.Center,Foreground=Paint(isToday?"#0A0A0B":Holiday(date)!=null&&inMonth?"#F87171":inMonth?"#F4F4F5":"#6B6B74")});
+            face.Children.Add(new TextBlock{Text="•",FontSize=11,HorizontalAlignment=HorizontalAlignment.Center,Margin=new Thickness(0,-5,0,-3),Foreground=Paint(isToday?"#0A0A0B":"#60A5FA"),
                 Visibility=marked.Contains(Stamp(date))?Visibility.Visible:Visibility.Hidden});
             var cell=Action(grid,"",()=>{calDay=date;calMonth=new DateTime(date.Year,date.Month,1);Show(tab);return Done();});
-            cell.Content=face;cell.Padding=new Thickness(0,2,0,0);cell.MinHeight=28;cell.Margin=new Thickness(1);
+            cell.Content=face;cell.Padding=new Thickness(0,1,0,0);cell.MinHeight=24;cell.Margin=new Thickness(1);
             cell.Background=isToday?Paint("#FAFAFA"):picked?Paint("#2563EB"):Brushes.Transparent;
-            System.Windows.Automation.AutomationProperties.SetName(cell,date.ToString("d MMMM yyyy",Thai));
+            System.Windows.Automation.AutomationProperties.SetName(cell,date.ToString("d MMMM yyyy",Thai));if(Holiday(date)!=null)cell.ToolTip=Holiday(date);
         }
         Group(month);
         int agenda=page.Children.Count;
@@ -62,14 +67,16 @@ partial class Nocturne {
         var next=calDay==today?dayEvents.FirstOrDefault(e=>e[1]!=""&&String.CompareOrdinal(e[1],now)>=0):dayEvents.FirstOrDefault(e=>e[1]!="");
         if(next!=null){
             var hero=new DockPanel{Margin=new Thickness(2,2,2,0)};page.Children.Add(hero);
-            var time=new TextBlock{Text=next[1],FontSize=24,FontFamily=new FontFamily("Cascadia Mono, Consolas"),Foreground=Brushes.White};DockPanel.SetDock(time,Dock.Right);hero.Children.Add(time);
+            var time=new TextBlock{Text=next[1],FontSize=20,FontFamily=new FontFamily("Cascadia Mono, Consolas"),Foreground=Brushes.White};DockPanel.SetDock(time,Dock.Right);hero.Children.Add(time);
             var what=new StackPanel();hero.Children.Add(what);
-            what.Children.Add(new TextBlock{Text=calDay==today?"ถัดไป":"นัดแรก",FontSize=11,Foreground=Paint("#8B8B94")});
-            what.Children.Add(new TextBlock{Text=next[2],FontSize=19,FontWeight=FontWeights.SemiBold,Foreground=Brushes.White,TextTrimming=TextTrimming.CharacterEllipsis,TextWrapping=TextWrapping.NoWrap});
+            var left=calDay==today?DateTime.Today.Add(TimeSpan.ParseExact(next[1],"hh\\:mm",System.Globalization.CultureInfo.InvariantCulture))-DateTime.Now:TimeSpan.Zero;
+            what.Children.Add(new TextBlock{Text=calDay==today?"ถัดไป · อีก "+(left.TotalHours>=1?(int)left.TotalHours+" ชม. ":"")+left.Minutes+" นาที":"นัดแรก",FontSize=11,Foreground=Paint("#8B8B94")});
+            what.Children.Add(new TextBlock{Text=next[2],FontSize=16,FontWeight=FontWeights.SemiBold,Foreground=Brushes.White,TextTrimming=TextTrimming.CharacterEllipsis,TextWrapping=TextWrapping.NoWrap});
         }
         Timeline(dayEvents,calDay==today);
+        if(Holiday(calDay)!=null)Agenda("วันหยุด",Holiday(calDay),"#F87171");
         foreach(var e in dayEvents)Agenda(e[1]==""?"ทั้งวัน":e[1],e[2],"#60A5FA");
-        foreach(var t in tasks)Agenda(t.Done?"เสร็จ":"งาน",t.Text,t.Done?"#71717A":"#FBBF24");
+        foreach(var t in tasks)Agenda(t.Done?"เสร็จ":"งาน",t.Text,t.Done?"#8B8B94":"#FBBF24");
         foreach(var n in notes)Agenda("บันทึก",n.Text.Length>80?n.Text.Substring(0,80)+"…":n.Text,n.Mood!=null&&Array.IndexOf(moods,n.Mood)>=0?moodColors[Array.IndexOf(moods,n.Mood)]:"#A1A1AA");
         if(dayEvents.Count+tasks.Count+notes.Count==0)Label(loadingEvents?"กำลังโหลดนัดหมาย…":"ไม่มีนัดหรืองานในวันนี้",13,"#8B8B94");
         if(String.IsNullOrEmpty(book.Refresh))Label("เชื่อม Google ที่หน้าแอปเพื่อเห็นนัดจาก Google Calendar",12,"#8B8B94");
@@ -85,7 +92,7 @@ partial class Nocturne {
     void Agenda(string when,string what,string color){
         var row=new DockPanel{Margin=new Thickness(2,3,2,1)};page.Children.Add(row);
         var tag=new TextBlock{Text=when,Width=52,FontSize=11.5,FontFamily=new FontFamily("Cascadia Mono, Consolas"),Foreground=Paint(color),TextWrapping=TextWrapping.NoWrap};DockPanel.SetDock(tag,Dock.Left);row.Children.Add(tag);
-        row.Children.Add(new TextBlock{Text=what,FontSize=13,Foreground=Paint("#E4E4E7"),TextTrimming=TextTrimming.CharacterEllipsis,TextWrapping=TextWrapping.NoWrap});
+        row.Children.Add(new TextBlock{Text=what,FontSize=12.5,Foreground=Paint("#E4E4E7"),TextTrimming=TextTrimming.CharacterEllipsis,TextWrapping=TextWrapping.NoWrap,ToolTip=what});
     }
     // 07:00-22:00 strip: one column per hour, a block per timed event, a white tick for now.
     void Timeline(List<string[]> dayEvents,bool isToday){
@@ -103,7 +110,7 @@ partial class Nocturne {
             if(column>=0&&column<hours){var tick=new Border{Width=2,Background=Brushes.White,HorizontalAlignment=now.Minute<20?HorizontalAlignment.Left:now.Minute<40?HorizontalAlignment.Center:HorizontalAlignment.Right};
                 Grid.SetColumn(tick,column);strip.Children.Add(tick);}
         }
-        for(int h=0;h<hours;h+=3){var label=new TextBlock{Text=(first+h).ToString("00")+":00",FontSize=10,Foreground=Paint("#71717A"),FontFamily=new FontFamily("Cascadia Mono, Consolas")};Grid.SetColumn(label,h);Grid.SetColumnSpan(label,3);marks.Children.Add(label);}
+        for(int h=0;h<hours;h+=3){var label=new TextBlock{Text=(first+h).ToString("00")+":00",FontSize=11,Foreground=Paint("#8B8B94"),FontFamily=new FontFamily("Cascadia Mono, Consolas")};Grid.SetColumn(label,h);Grid.SetColumnSpan(label,3);marks.Children.Add(label);}
         page.Children.Add(strip);page.Children.Add(marks);
     }
 }
