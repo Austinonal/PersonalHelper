@@ -15,10 +15,10 @@ using System.Runtime.InteropServices;
 partial class Nocturne {
     readonly DispatcherTimer pulse=new DispatcherTimer{Interval=TimeSpan.FromSeconds(1)};
     readonly SystemMedia media=new SystemMedia();
-    TextBlock clock,focusTime,track,artist,homeDate;
+    TextBlock clock,focusTime,focusNote,track,artist;
     Button focusButton,play; WrapPanel transports;
     string fileName,fileText;
-    bool readingMedia,hotkey,lookKey; int? previousLevel; int blinks; ScaleTransform blink;
+    bool readingMedia,hotkey,lookKey,talkKey; int? previousLevel; int blinks; ScaleTransform blink;
     DateTime hudUntil,mediaCheck;
     System.Management.ManagementEventWatcher lightWatcher;
     bool mediaKeysOnly;
@@ -37,7 +37,7 @@ partial class Nocturne {
     void LevelFlash(string label,int level){
         var bar=Find<ProgressBar>("HudBar");bar.Value=level;bar.Visibility=Visibility.Visible;Flash(label+"  "+level+"%",3);
     }
-    const int HotId=0x4E43,LookId=0x4E44;
+    const int HotId=0x4E43,LookId=0x4E44,TalkId=0x4E45;
     [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr hwnd,int id,uint modifiers,uint vk);
     [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr hwnd,int id);
 
@@ -51,23 +51,27 @@ partial class Nocturne {
         win.AllowDrop=true;
         win.PreviewDragOver+=(s,e)=>{e.Effects=!thinking&&e.Data.GetDataPresent(DataFormats.FileDrop)?DragDropEffects.Copy:DragDropEffects.None;e.Handled=true;};
         win.Drop+=(s,e)=>{e.Handled=true;if(thinking||!e.Data.GetDataPresent(DataFormats.FileDrop))return;
-            var paths=(string[])e.Data.GetData(DataFormats.FileDrop);tab="คุย";Expand(true);
+            var paths=(string[])e.Data.GetData(DataFormats.FileDrop);
+            if(paths.All(IsImage)){tab="แปลงไฟล์";Expand(true);AddImages(paths);return;}
+            tab="คุย";Expand(true);
             try{if(paths.Length!=1)throw new IOException("เลือกไฟล์ข้อความครั้งละหนึ่งไฟล์");Attach(paths[0]);}catch(Exception ex){Hint(ex.Message);}};
         win.SourceInitialized+=(s,e)=>{
             var source=(HwndSource)PresentationSource.FromVisual(win);
-            hotkey=RegisterHotKey(source.Handle,HotId,0x4003,0x20);lookKey=RegisterHotKey(source.Handle,LookId,0x4003,0x53);
+            hotkey=RegisterHotKey(source.Handle,HotId,0x4003,0x20);lookKey=RegisterHotKey(source.Handle,LookId,0x4003,0x53);talkKey=RegisterHotKey(source.Handle,TalkId,0x4003,0x4A);AddClipboardFormatListener(source.Handle);
             source.AddHook(delegate(IntPtr h,int msg,IntPtr wp,IntPtr lp,ref bool handled){
-                if(msg==0x312&&wp.ToInt32()==HotId){bool open=!opened;Expand(open);if(open)win.Activate();handled=true;}
+                if(msg==0x312&&wp.ToInt32()==HotId){bool open=!opened;snap=true;try{Expand(open);}finally{snap=false;}if(open)win.Activate();handled=true;}
                 else if(msg==0x312&&wp.ToInt32()==LookId){handled=true;var ignored=AskAboutScreen();}
+                else if(msg==0x312&&wp.ToInt32()==TalkId){handled=true;OpenTalk();}
+                else if(msg==0x031D)win.Dispatcher.BeginInvoke(new Action(ClipboardChanged));
                 return IntPtr.Zero;});
-            source.Disposed+=(a,b)=>{hotkey=lookKey=false;};
+            source.Disposed+=(a,b)=>{hotkey=lookKey=talkKey=false;};
         };
-        win.Closing+=(s,e)=>{if(hotkey)UnregisterHotKey(new WindowInteropHelper(win).Handle,HotId);if(lookKey)UnregisterHotKey(new WindowInteropHelper(win).Handle,LookId);pulse.Stop();if(lightWatcher!=null){lightWatcher.Dispose();lightWatcher=null;}};
-        pulse.Tick+=(s,e)=>Tick();win.Loaded+=(s,e)=>{WatchBrightness();Tick();pulse.Start();};
+        win.Closing+=(s,e)=>{if(live&&unsaved>0)try{Services.Save(book);}catch{}if(talkKey)UnregisterHotKey(new WindowInteropHelper(win).Handle,TalkId);if(hotkey)UnregisterHotKey(new WindowInteropHelper(win).Handle,HotId);if(lookKey)UnregisterHotKey(new WindowInteropHelper(win).Handle,LookId);pulse.Stop();if(lightWatcher!=null){lightWatcher.Dispose();lightWatcher=null;}};
+        pulse.Tick+=(s,e)=>Tick();win.Loaded+=(s,e)=>{WatchBrightness();Tick();Greet();pulse.Start();};
     }
     Task AskAboutScreen(){
         if(thinking)return Done();
-        return Guard(async()=>{await Look();tab="คุย";Expand(true);Show(tab);input.Focus();Hint("เห็นจอแล้ว · พิมพ์หรือกดพูดเพื่อถาม");});
+        return Guard(async()=>{await Look();tab="คุย";snap=true;try{Expand(true);}finally{snap=false;}Show(tab);input.Focus();Hint("เห็นจอแล้ว · พิมพ์หรือกดพูดเพื่อถาม");});
     }
     static string ReadAttachment(string path){
         string ext=Path.GetExtension(path).ToLowerInvariant();
@@ -91,7 +95,7 @@ partial class Nocturne {
         int left=Remaining(book,DateTime.UtcNow);
         if(reset){book.FocusEnd=0;book.FocusLeft=0;}
         else if(book.FocusEnd>0&&left>0){book.FocusLeft=left;book.FocusEnd=0;}
-        else {book.FocusEnd=DateTime.UtcNow.AddSeconds(left>0?left:1500).Ticks;book.FocusLeft=0;}
+        else {book.FocusEnd=DateTime.UtcNow.AddSeconds(left>0?left:FocusLength()).Ticks;book.FocusLeft=0;}
         Services.Save(book);Tick();
     }
     void Tick(){
@@ -100,59 +104,119 @@ partial class Nocturne {
             shut.KeyFrames.Add(new EasingDoubleKeyFrame(.1,KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(90))));shut.KeyFrames.Add(new EasingDoubleKeyFrame(1,KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(230))));
             blink.BeginAnimation(ScaleTransform.ScaleYProperty,shut);}
         if(book.FocusEnd>0 && left==0){
-            book.FocusEnd=0;book.FocusLeft=0;try{Services.Save(book);}catch(Exception ex){Hint(ex.Message);}
-            Flash("ครบเวลาโฟกัสแล้ว",8);
+            book.FocusEnd=0;book.FocusLeft=0;FinishFocus();try{Services.Save(book);}catch(Exception ex){Hint(ex.Message);}
+            System.Media.SystemSounds.Asterisk.Play();
         }
+        TimerTick(now);TrackUsage();
+        if(QuickOn()&&now>quickUntil&&!quick.IsKeyboardFocusWithin&&!quick.IsMouseOver&&!thinking&&!recording&&listener==null)HideQuick();
         if(book.LevelHud){try{var level=AudioLevel.Read();if(level.HasValue&&previousLevel.HasValue&&level!=previousLevel)LevelFlash("เสียง",level.Value);previousLevel=level;}catch{previousLevel=null;}}
         else previousLevel=null;
-        string timer=Duration(left>0?left:1500);
+        string timer=Duration(left>0?left:FocusLength());
         if(now>=hudUntil)Find<ProgressBar>("HudBar").Visibility=Visibility.Collapsed;
-        if(now>=hudUntil)mode.Text=recording||listener!=null?"กำลังฟัง":thinking?"กำลังคิด…":book.FocusEnd>0?timer:book.FocusLeft>0?"พัก "+timer:book.Persona.ToUpperInvariant();
-        if(clock!=null)clock.Text=DateTime.Now.ToString("HH:mm");
+        int busy=(int)Math.Max(0,(now-busySince).TotalSeconds);string since=(busy/60)+":"+(busy%60).ToString("00");
+        if(now>=hudUntil)mode.Text=recording||listener!=null?"● กำลังฟัง "+since:thinking?"✱ กำลังคิด "+since:book.FocusEnd>0?timer:book.BreakEnd>0?"พัก "+Duration((int)Math.Max(0,Math.Ceiling((book.BreakEnd-now.Ticks)/(double)TimeSpan.TicksPerSecond)))
+            :watchStart.HasValue?"⏱ "+Clock(Elapsed()):book.FocusLeft>0?"หยุด "+timer:(book.AutoScreen?"◉ ":"")+book.Persona.ToUpperInvariant();
+        string eye=thinking?"#FBBF24":recording||listener!=null?"#F87171":now<doneUntil?"#4ADE80":book.Persona=="Trickster"?"#FBCFE8":"#F4F4F5";
+        if(eye!=eyeColor){eyeColor=eye;((System.Windows.Shapes.Path)Find<Canvas>("Eyes").Children[0]).Fill=Paint(eye);}
+        if(drawer.Visibility!=Visibility.Visible&&Math.Abs(win.Width-Math.Min(Folded(),SystemParameters.WorkArea.Width))>1)Place();
+        if(book.AutoScreen&&!opened&&!grabbing&&now>=frameDue){frameDue=now.AddSeconds(4);GrabFrame();}
+        if(clock!=null)clock.Text=DateTime.Now.ToString("ddd d MMM  HH:mm",System.Globalization.CultureInfo.GetCultureInfo("th-TH"));
+        if(tab=="ระบบ"&&drawer.Visibility==Visibility.Visible)RefreshMachine();
         if(tab!="หน้าแรก"||drawer.Visibility!=Visibility.Visible)return;
-        if(homeDate!=null)homeDate.Text=DateTime.Now.ToString("dddd d MMMM",System.Globalization.CultureInfo.GetCultureInfo("th-TH"));
         if(focusTime!=null)focusTime.Text=timer;
-        if(focusButton!=null)focusButton.Content=book.FocusEnd>0?"พักเวลา":book.FocusLeft>0?"ทำต่อ":"เริ่มโฟกัส";
+        if(focusButton!=null)((TextBlock)focusButton.Content).Text=book.FocusEnd>0?"\uE769":"\uE768";
+        if(focusNote!=null)focusNote.Text=FocusNote();
         if(now>=mediaCheck&&!readingMedia){mediaCheck=now.AddSeconds(3);RefreshMedia();}
     }
     void Flash(string text,int seconds){mode.Text=text;hudUntil=DateTime.UtcNow.AddSeconds(seconds);}
+    // The pill widens while something is running so the live status fits.
+    double Folded(){return QuickOn()?460:Pill();}
+    double Pill(){return thinking||recording||listener!=null||DateTime.UtcNow<hudUntil?300:236;}
+    TextBlock Spinner(){
+        var g=Glyph("\uE895");if(!Motion())return g;
+        g.RenderTransformOrigin=new Point(.5,.5);spin=new RotateTransform();g.RenderTransform=spin;
+        spin.BeginAnimation(RotateTransform.AngleProperty,new DoubleAnimation(0,360,TimeSpan.FromSeconds(1)){RepeatBehavior=RepeatBehavior.Forever});return g;
+    }
+    // Keeps the latest screen in memory while the panel is folded, so a question uses what was on screen just before opening.
+    async void GrabFrame(){
+        grabbing=true;
+        try{var shot=await Task.Run(()=>Capture.Screen());if(book.AutoScreen)frame=shot;}catch{}
+        finally{grabbing=false;}
+    }
     async void RefreshMedia(){
         if(readingMedia)return;readingMedia=true;
         try{var result=await media.Read();if(tab!="หน้าแรก"||track==null)return;
-            mediaKeysOnly=false;track.Text=result[0];artist.Text=result[1];play.Content=result[2]=="playing"?"Ⅱ":"▶";transports.IsEnabled=result[2]!="";}
+            mediaKeysOnly=false;track.Text=result[0];artist.Text=result[1];((TextBlock)play.Content).Text=result[2]=="playing"?"\uE769":"\uE768";transports.IsEnabled=result[2]!="";}
         catch{if(tab=="หน้าแรก"&&track!=null){mediaKeysOnly=true;track.Text="คุมสื่อด้วยปุ่มระบบ";artist.Text="Windows ยังไม่ส่งข้อมูลเพลง";transports.IsEnabled=true;mediaCheck=DateTime.UtcNow.AddSeconds(30);}}
         finally{readingMedia=false;}
     }
-    static TextBlock CardText(Panel panel,string text,int size,string color){
-        var label=new TextBlock{Text=text,FontSize=size,Foreground=Paint(color),TextTrimming=TextTrimming.CharacterEllipsis,TextWrapping=TextWrapping.NoWrap,Margin=new Thickness(0,2,0,2)};
-        panel.Children.Add(label);return label;
+    int FocusLength(){return Math.Max(1,Math.Min(180,book.FocusMinutes))*60;}
+    string FocusNote(){return book.FocusEnd>0?"กำลังโฟกัส":book.FocusLeft>0?"พักอยู่ · กดเพื่อทำต่อ":"พร้อม · "+FocusLength()/60+" นาที";}
+    // Startup nudge: what is due today, shown in the pill for a few seconds.
+    void Greet(){
+        string today=Stamp(DateTime.Today);int due=book.Entries.Count(x=>x.Kind=="Planner"&&!x.Done&&String.CompareOrdinal(x.Day,today)<=0);
+        if(due>0){Flash("วันนี้มี "+due+" งาน",8);Place();}
     }
-    StackPanel Card(Grid grid,int column,string top,string bottom){
-        var content=new StackPanel();
-        var box=new Border{CornerRadius=new CornerRadius(14),Padding=new Thickness(14),Margin=new Thickness(3,4,3,4),Child=content,
-            Background=new LinearGradientBrush((Color)ColorConverter.ConvertFromString(top),(Color)ColorConverter.ConvertFromString(bottom),65)};
-        Grid.SetColumn(box,column);grid.Children.Add(box);return content;
+    Grid Tile(Grid row,int column,string top,string bottom,string caption){
+        var inside=new Grid();
+        var box=new Border{CornerRadius=new CornerRadius(18),Padding=new Thickness(14,11,10,10),Margin=new Thickness(3),Height=134,Child=inside,
+            Background=new LinearGradientBrush((Color)ColorConverter.ConvertFromString(top),(Color)ColorConverter.ConvertFromString(bottom),new Point(0,0),new Point(.35,1))};
+        Grid.SetColumn(box,column);row.Children.Add(box);
+        inside.Children.Add(new TextBlock{Text=caption,FontSize=10.5,FontWeight=FontWeights.SemiBold,Foreground=Paint("#E4E4E7"),VerticalAlignment=VerticalAlignment.Top,TextWrapping=TextWrapping.NoWrap});
+        return inside;
+    }
+    // Big value and caption sit bottom-left, leaving room for the round button on the right.
+    TextBlock[] Big(Grid tile,string value,string note,double size=25){
+        var stack=new StackPanel{VerticalAlignment=VerticalAlignment.Bottom,Margin=new Thickness(0,0,42,1)};tile.Children.Add(stack);
+        var big=new TextBlock{Text=value,FontSize=size,FontWeight=FontWeights.SemiBold,Foreground=Brushes.White,TextWrapping=TextWrapping.NoWrap,TextTrimming=TextTrimming.CharacterEllipsis};
+        var small=new TextBlock{Text=note,FontSize=11.5,Foreground=Paint("#D4D4D8"),TextWrapping=TextWrapping.NoWrap,TextTrimming=TextTrimming.CharacterEllipsis,Margin=new Thickness(0,1,0,0)};
+        stack.Children.Add(big);stack.Children.Add(small);return new[]{big,small};
+    }
+    Button Round(Panel parent,string glyph,string name,Func<Task> action){
+        var b=Styled(Action(parent,"",action),"Round");b.Content=Glyph(glyph,14);b.Margin=new Thickness(0);b.ToolTip=name;
+        b.HorizontalAlignment=HorizontalAlignment.Right;b.VerticalAlignment=VerticalAlignment.Bottom;System.Windows.Automation.AutomationProperties.SetName(b,name);return b;
+    }
+    Button Mini(Panel parent,string glyph,string name,Func<Task> action){
+        var b=Styled(Action(parent,"",action),"Icon");b.Content=Glyph(glyph,13);b.ToolTip=name;b.Margin=new Thickness(0);b.MinHeight=28;b.MinWidth=28;b.Padding=new Thickness(5);
+        System.Windows.Automation.AutomationProperties.SetName(b,name);return b;
     }
     void Home(){
-        homeDate=Label(DateTime.Now.ToString("dddd d MMMM",System.Globalization.CultureInfo.GetCultureInfo("th-TH")),14,"#B7D8CD");clock=Label(DateTime.Now.ToString("HH:mm"),38);clock.FontFamily=new FontFamily("Georgia");
-        var cards=new Grid();cards.ColumnDefinitions.Add(new ColumnDefinition());cards.ColumnDefinitions.Add(new ColumnDefinition());page.Children.Add(cards);
-        var focus=Card(cards,0,"#23233B","#48426C");CardText(focus,"FOCUS  /  สมาธิ",12,"#D4CEE8");focusTime=CardText(focus,Duration(Remaining(book,DateTime.UtcNow)>0?Remaining(book,DateTime.UtcNow):1500),29,"#FAF6FF");
-        var focusRow=new WrapPanel();focus.Children.Add(focusRow);
-        focusButton=Action(focusRow,book.FocusEnd>0?"พักเวลา":book.FocusLeft>0?"ทำต่อ":"เริ่มโฟกัส",()=>{ToggleFocus(false);return Done();});Action(focusRow,"รีเซ็ต",()=>{ToggleFocus(true);return Done();});
-        var music=Card(cards,1,"#202237","#483045");CardText(music,"NOW PLAYING  /  สื่อ",12,"#E7BBCA");
-        track=CardText(music,"กำลังตรวจสื่อ…",18,"#FAF6FF");artist=CardText(music,"",12,"#DCD1E1");transports=new WrapPanel{IsEnabled=false};music.Children.Add(transports);
-        foreach(int d in new[]{-1,0,1}){int step=d;var b=Action(transports,d<0?"◀":d>0?"▶|":"▶",async()=>{if(mediaKeysOnly){
+        var tiles=new Grid();foreach(double share in new[]{1,1,1.35,1})tiles.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(share,GridUnitType.Star)});page.Children.Add(tiles);
+        var pending=book.Entries.Where(x=>x.Kind=="Planner"&&!x.Done).OrderBy(x=>x.Day).ToList();
+        var ai=Tile(tiles,0,"#06080F","#1D4ED8",book.Persona=="Muse"?"MOONLIT MUSE":"VELVET TRICKSTER");
+        Big(ai,book.Ollama?"Ollama":"Gemini",book.AutoScreen?"◉ เห็นจออยู่":"ดูจอ · Ctrl+Alt+S",21);
+        Round(ai,"\uE7B3","ถามเรื่องบนจอ",AskAboutScreen);
+        var planner=Tile(tiles,1,"#120804","#C2410C","PLANNER");
+        Big(planner,pending.Count==0?"ว่าง":pending.Count+" งาน",pending.Count==0?"ไม่มีงานค้าง":pending[0].Text,21);
+        Round(planner,"\uE710","เพิ่มงานใน Planner",()=>{Show("Planner");return Done();});
+        var music=Tile(tiles,2,"#12060A","#9F1239","MUSIC");
+        var art=new Grid{Width=36,Height=36,HorizontalAlignment=HorizontalAlignment.Right,VerticalAlignment=VerticalAlignment.Top};
+        art.Children.Add(new Border{CornerRadius=new CornerRadius(12),Background=new LinearGradientBrush(Color.FromRgb(0xFB,0x71,0x85),Color.FromRgb(0x88,0x13,0x37),90)});
+        art.Children.Add(new System.Windows.Shapes.Ellipse{Width=12,Height=12,Fill=Paint("#FFE4E6"),HorizontalAlignment=HorizontalAlignment.Right,VerticalAlignment=VerticalAlignment.Top,Margin=new Thickness(0,6,6,0)});
+        music.Children.Add(art);
+        var words=Big(music,"กำลังตรวจสื่อ…","",16);track=words[0];artist=words[1];
+        transports=new WrapPanel{IsEnabled=false,HorizontalAlignment=HorizontalAlignment.Right,VerticalAlignment=VerticalAlignment.Bottom};music.Children.Add(transports);
+        ((FrameworkElement)words[0].Parent).Margin=new Thickness(0,0,0,40);
+        foreach(int d in new[]{-1,0,1}){int step=d;Func<Task> press=async()=>{if(mediaKeysOnly){
                 byte key=(byte)(step<0?0xB1:step>0?0xB0:0xB3);keybd_event(key,0,0,UIntPtr.Zero);keybd_event(key,0,2,UIntPtr.Zero);
-            }else await media.Control(step);mediaCheck=DateTime.MinValue;Tick();});
-            b.Padding=new Thickness(8,4,8,4);b.ToolTip=d<0?"เพลงก่อนหน้า":d>0?"เพลงถัดไป":"เล่นหรือพัก";System.Windows.Automation.AutomationProperties.SetName(b,(string)b.ToolTip);if(d==0)play=b;}
-        var next=book.Entries.Where(x=>x.Kind=="Planner"&&!x.Done).OrderBy(x=>x.Day).FirstOrDefault();
-        Label("งานถัดไป",13,"#B7D8CD");Label(next==null?"ไม่มีงานค้าง":next.Day+"   "+next.Text,17);
-        var links=Row();Action(links,"เปิด Planner",()=>{Show("Planner");return Done();});Action(links,"คุยกับผู้ช่วย",()=>{Show("คุย");input.Focus();return Done();});
-        Action(links,"ถามเรื่องบนจอ",AskAboutScreen).Background=Paint("#345C9B");Action(links,"โฟลเดอร์",()=>{System.Diagnostics.Process.Start("explorer.exe");return Done();});
-        Action(links,"เปิด Spotify",()=>{Services.Open("https://open.spotify.com/");return Done();});mediaCheck=DateTime.MinValue;
+            }else await media.Control(step);mediaCheck=DateTime.MinValue;Tick();};
+            string name=d<0?"เพลงก่อนหน้า":d>0?"เพลงถัดไป":"เล่นหรือพัก";
+            if(d==0){play=Round(transports,"\uE768",name,press);play.VerticalAlignment=VerticalAlignment.Center;play.Margin=new Thickness(4,0,4,0);}
+            else Mini(transports,d<0?"\uE892":"\uE893",name,press).VerticalAlignment=VerticalAlignment.Center;
+        }
+        var focus=Tile(tiles,3,"#0C0716","#7C3AED","FOCUS");
+        var timer=Big(focus,Duration(Remaining(book,DateTime.UtcNow)>0?Remaining(book,DateTime.UtcNow):FocusLength()),FocusNote());focusTime=timer[0];focusNote=timer[1];
+        focusButton=Round(focus,book.FocusEnd>0?"\uE769":"\uE768","เริ่มหรือพักโฟกัส",()=>{ToggleFocus(false);return Done();});
+        var presets=new WrapPanel{HorizontalAlignment=HorizontalAlignment.Center,Margin=new Thickness(0,2,0,0)};page.Children.Add(presets);
+        presets.Children.Add(new TextBlock{Text="FOCUS",FontSize=10.5,FontWeight=FontWeights.SemiBold,Foreground=Paint("#8B8B94"),Margin=new Thickness(0,0,8,0)});
+        foreach(int minutes in new[]{5,15,25,50}){int length=minutes;var chip=Action(presets,length+" นาที",()=>{
+                book.FocusMinutes=length;book.FocusEnd=DateTime.UtcNow.AddMinutes(length).Ticks;book.FocusLeft=0;Services.Save(book);Tick();Hint("เริ่มโฟกัส "+length+" นาที");return Done();});
+            chip.MinHeight=26;chip.Padding=new Thickness(10,2,10,2);chip.FontSize=12;if(length==book.FocusMinutes)chip.Background=Paint("#26262B");}
+        var reset=Mini(focus,"\uE72C","รีเซ็ตโฟกัส",()=>{ToggleFocus(true);return Done();});reset.HorizontalAlignment=HorizontalAlignment.Right;reset.VerticalAlignment=VerticalAlignment.Top;reset.Margin=new Thickness(0,-6,-4,0);
+        mediaCheck=DateTime.MinValue;
     }
     void IslandSettings(){
-        Label("แถบด้านบน",18);
+        Label("แถบด้านบน",15);
         Toggle("แคปซูลลอย","ปิดไว้เพื่อให้แถบติดขอบบนแบบ notch",book.Floating,v=>{book.Floating=v;Services.Save(book);Place();});
         Toggle("แสดงระดับเสียง","กะพริบแถบเมื่อเปลี่ยนระดับเสียง",book.LevelHud,v=>{book.LevelHud=v;Services.Save(book);});
         Toggle("แสดงความสว่าง","ต้องใช้จอที่รายงาน WMI brightness events",book.LightHud,v=>{book.LightHud=v;Services.Save(book);WatchBrightness();});
