@@ -47,7 +47,7 @@
   <ProgressBar x:Name="HudBar" Visibility="Collapsed" Margin="18,0,18,3" Height="3" Maximum="100"/>
   <StackPanel x:Name="Drawer" Visibility="Collapsed" Margin="2,6,2,0">
    <ScrollViewer x:Name="Scroller" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel x:Name="Page" Margin="2"/></ScrollViewer>
-   <TextBlock x:Name="Status" Foreground="#A1A1AA" FontSize="12" Margin="8,6,8,0"/>
+   <TextBlock x:Name="Status" Visibility="Collapsed" Foreground="#A1A1AA" FontSize="12" Margin="8,6,8,0"/>
    <WrapPanel x:Name="Nav" HorizontalAlignment="Center" Margin="0,8,0,0"/>
   </StackPanel>
  </StackPanel></Border>

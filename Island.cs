@@ -57,7 +57,7 @@ partial class Nocturne {
             var source=(HwndSource)PresentationSource.FromVisual(win);
             hotkey=RegisterHotKey(source.Handle,HotId,0x4003,0x20);lookKey=RegisterHotKey(source.Handle,LookId,0x4003,0x53);
             source.AddHook(delegate(IntPtr h,int msg,IntPtr wp,IntPtr lp,ref bool handled){
-                if(msg==0x312&&wp.ToInt32()==HotId){bool open=!opened;Expand(open);if(open)win.Activate();handled=true;}
+                if(msg==0x312&&wp.ToInt32()==HotId){bool open=!opened;snap=true;try{Expand(open);}finally{snap=false;}if(open)win.Activate();handled=true;}
                 else if(msg==0x312&&wp.ToInt32()==LookId){handled=true;var ignored=AskAboutScreen();}
                 return IntPtr.Zero;});
             source.Disposed+=(a,b)=>{hotkey=lookKey=false;};
@@ -67,7 +67,7 @@ partial class Nocturne {
     }
     Task AskAboutScreen(){
         if(thinking)return Done();
-        return Guard(async()=>{await Look();tab="คุย";Expand(true);Show(tab);input.Focus();Hint("เห็นจอแล้ว · พิมพ์หรือกดพูดเพื่อถาม");});
+        return Guard(async()=>{await Look();tab="คุย";snap=true;try{Expand(true);}finally{snap=false;}Show(tab);input.Focus();Hint("เห็นจอแล้ว · พิมพ์หรือกดพูดเพื่อถาม");});
     }
     static string ReadAttachment(string path){
         string ext=Path.GetExtension(path).ToLowerInvariant();
@@ -148,12 +148,15 @@ partial class Nocturne {
         System.Windows.Automation.AutomationProperties.SetName(b,name);return b;
     }
     void Home(){
-        var tiles=new Grid();for(int i=0;i<3;i++)tiles.ColumnDefinitions.Add(new ColumnDefinition());page.Children.Add(tiles);
+        var tiles=new Grid();foreach(double share in new[]{1,1,1.35,1})tiles.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(share,GridUnitType.Star)});page.Children.Add(tiles);
         var pending=book.Entries.Where(x=>x.Kind=="Planner"&&!x.Done).OrderBy(x=>x.Day).ToList();
         var ai=Tile(tiles,0,"#06080F","#1D4ED8",book.Persona=="Muse"?"MOONLIT MUSE":"VELVET TRICKSTER");
-        Big(ai,pending.Count==0?"ว่าง":pending.Count+" งาน",pending.Count==0?"ไม่มีงานค้าง":pending[0].Day.Substring(5)+"  "+pending[0].Text);
-        Round(ai,"\uE7B3","ถามเรื่องบนจอ · Ctrl+Alt+S",AskAboutScreen);
-        var music=Tile(tiles,1,"#12060A","#9F1239","MUSIC");
+        Big(ai,book.Ollama?"Ollama":"Gemini","Ctrl+Alt+S · ถามเรื่องบนจอ",26);
+        Round(ai,"\uE7B3","ถามเรื่องบนจอ",AskAboutScreen);
+        var planner=Tile(tiles,1,"#120804","#C2410C","PLANNER");
+        Big(planner,pending.Count==0?"ว่าง":pending.Count+" งาน",pending.Count==0?"ไม่มีงานค้าง":pending[0].Text,26);
+        Round(planner,"\uE710","เพิ่มงานใน Planner",()=>{Show("Planner");return Done();});
+        var music=Tile(tiles,2,"#12060A","#9F1239","MUSIC");
         var art=new Grid{Width=46,Height=46,HorizontalAlignment=HorizontalAlignment.Right,VerticalAlignment=VerticalAlignment.Top};
         art.Children.Add(new Border{CornerRadius=new CornerRadius(12),Background=new LinearGradientBrush(Color.FromRgb(0xFB,0x71,0x85),Color.FromRgb(0x88,0x13,0x37),90)});
         art.Children.Add(new System.Windows.Shapes.Ellipse{Width=15,Height=15,Fill=Paint("#FFE4E6"),HorizontalAlignment=HorizontalAlignment.Right,VerticalAlignment=VerticalAlignment.Top,Margin=new Thickness(0,8,8,0)});
@@ -168,14 +171,11 @@ partial class Nocturne {
             if(d==0){play=Round(transports,"\uE768",name,press);play.VerticalAlignment=VerticalAlignment.Center;play.Margin=new Thickness(4,0,4,0);}
             else Mini(transports,d<0?"\uE892":"\uE893",name,press).VerticalAlignment=VerticalAlignment.Center;
         }
-        var focus=Tile(tiles,2,"#0C0716","#7C3AED","FOCUS");
+        var focus=Tile(tiles,3,"#0C0716","#7C3AED","FOCUS");
         var timer=Big(focus,Duration(Remaining(book,DateTime.UtcNow)>0?Remaining(book,DateTime.UtcNow):1500),FocusNote());focusTime=timer[0];focusNote=timer[1];
         focusButton=Round(focus,book.FocusEnd>0?"\uE769":"\uE768","เริ่มหรือพักโฟกัส",()=>{ToggleFocus(false);return Done();});
         var reset=Mini(focus,"\uE72C","รีเซ็ตโฟกัส",()=>{ToggleFocus(true);return Done();});reset.HorizontalAlignment=HorizontalAlignment.Right;reset.VerticalAlignment=VerticalAlignment.Top;reset.Margin=new Thickness(0,-6,-4,0);
-        var links=Row();links.Margin=new Thickness(1,6,1,0);
-        Action(links,"คุยกับผู้ช่วย",()=>{Show("คุย");input.Focus();return Done();});Action(links,"เปิด Planner",()=>{Show("Planner");return Done();});
-        Action(links,"โฟลเดอร์",()=>{System.Diagnostics.Process.Start("explorer.exe");return Done();});
-        Action(links,"เปิด Spotify",()=>{Services.Open("https://open.spotify.com/");return Done();});mediaCheck=DateTime.MinValue;
+        mediaCheck=DateTime.MinValue;
     }
     void IslandSettings(){
         Label("แถบด้านบน",18);
