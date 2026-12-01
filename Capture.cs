@@ -28,7 +28,7 @@ static class Capture {
         }finally{if(File.Exists(file))File.Delete(file);}
     }
     public static string Screen(){
-        var rect=System.Windows.Forms.Screen.PrimaryScreen.Bounds;
+        var rect=System.Windows.Forms.Screen.FromPoint(System.Windows.Forms.Cursor.Position).Bounds;
         using(var image=new Bitmap(rect.Width,rect.Height)){
             using(var g=Graphics.FromImage(image))g.CopyFromScreen(rect.Location,Point.Empty,rect.Size);
             double scale=Math.Min(1,1600.0/Math.Max(rect.Width,rect.Height));

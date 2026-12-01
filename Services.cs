@@ -22,6 +22,8 @@ public class Book {
     public bool Floating, LevelHud=true, LightHud=true;
     public long FocusEnd; public int FocusLeft;
     public bool Whisper; public string Model="", Persona="Muse", Client="", Secret="", Refresh="", Voice="";
+    public List<string> Keys=new List<string>(); public string GeminiModel="gemini-flash-latest";
+    public bool Ollama, AutoScreen, Mute;
 }
 public static class Services {
     public static JavaScriptSerializer Json = new JavaScriptSerializer { MaxJsonLength=8388608 };
@@ -55,11 +57,62 @@ public static class Services {
         dynamic data=await Request("http://127.0.0.1:11434/api/tags");
         return ((object[])data["models"]).Cast<IDictionary<string,object>>().Select(m=>(string)m["name"]).ToArray();
     }
-    public static async Task<string> Chat(string model,List<object> messages) {
-        var body=new StringContent(Json.Serialize(new {model=model,messages=messages,stream=false}),Encoding.UTF8,"application/json");
-        dynamic data=await Request("http://127.0.0.1:11434/api/chat",body);
-        return (string)data["message"]["content"];
+    public static async Task<string> Chat(Book book,string system,List<KeyValuePair<string,string>> turns,string text,string image) {
+        if(book.Ollama) {
+            if(String.IsNullOrEmpty(book.Model)) throw new Exception("เปิด ตั้งค่า แล้วเลือกโมเดล Ollama ในเครื่อง");
+            var messages=new List<object>{new {role="system",content=system}};
+            foreach(var t in turns) messages.Add(new {role=t.Key,content=t.Value});
+            if(image==null) messages.Add(new {role="user",content=text}); else messages.Add(new {role="user",content=text,images=new[]{image}});
+            var body=new StringContent(Json.Serialize(new {model=book.Model,messages=messages,stream=false}),Encoding.UTF8,"application/json");
+            dynamic data=await Request("http://127.0.0.1:11434/api/chat",body);
+            return (string)data["message"]["content"];
+        }
+        var contents=new List<object>();
+        foreach(var t in turns) contents.Add(new {role=t.Key=="assistant"?"model":"user",parts=new object[]{new {text=t.Value}}});
+        var parts=new List<object>{new {text=text}};
+        if(image!=null) parts.Add(new {inline_data=new {mime_type="image/jpeg",data=image}});
+        contents.Add(new {role="user",parts=parts});
+        var reply=(IDictionary<string,object>)Json.DeserializeObject(await Gemini(book.Keys,"models/"+Uri.EscapeDataString(book.GeminiModel)+":generateContent",
+            Json.Serialize(new {system_instruction=new {parts=new[]{new {text=system}}},contents=contents})));
+        object found;
+        if(!reply.TryGetValue("candidates",out found) || ((object[])found).Length==0) throw new Exception("Gemini ไม่ตอบคำถามนี้ · ลองเปลี่ยนคำถาม");
+        var first=(IDictionary<string,object>)((object[])found)[0];
+        if(!first.TryGetValue("content",out found) || !((IDictionary<string,object>)found).TryGetValue("parts",out found)) throw new Exception("Gemini หยุดตอบ ("+(first.ContainsKey("finishReason")?first["finishReason"]:"ไม่ทราบเหตุ")+")");
+        return String.Concat(((object[])found).Cast<IDictionary<string,object>>().Where(x=>x.ContainsKey("text") && !x.ContainsKey("thought")).Select(x=>(string)x["text"])).Trim();
     }
+    static int keyIndex;
+    // Tries each key in turn, starting from the one that last worked; only quota and key errors move on to the next key.
+    public static async Task<string> Gemini(IList<string> keys,string path,string body) {
+        if(keys==null || keys.Count==0) throw new Exception("ใส่ Gemini API key ใน ตั้งค่า → สมองของผู้ช่วย ก่อน");
+        string last="";
+        for(int i=0;i<keys.Count;i++) {
+            int index=(keyIndex+i)%keys.Count;
+            using(var req=new HttpRequestMessage(body==null?HttpMethod.Get:HttpMethod.Post,"https://generativelanguage.googleapis.com/v1beta/"+path)) {
+                if(body!=null) req.Content=new StringContent(body,Encoding.UTF8,"application/json");
+                req.Headers.Add("x-goog-api-key",keys[index]);
+                using(var res=await Http.SendAsync(req)) {
+                    string text=await res.Content.ReadAsStringAsync(); int code=(int)res.StatusCode;
+                    if(res.IsSuccessStatusCode) {if(keys.Count>1) keyIndex=index; return text;}
+                    try {last=(string)((dynamic)Json.DeserializeObject(text))["error"]["message"];} catch {last="HTTP "+code;}
+                    if(code!=429 && code!=401 && code!=403 && !(code==400 && text.Contains("API_KEY"))) throw new Exception("Gemini: "+last);
+                }
+            }
+        }
+        throw new Exception((keys.Count>1?"Gemini API key ทั้ง "+keys.Count+" ตัว":"Gemini API key นี้")+"ใช้ไม่ได้หรือโควตาหมด · "+last);
+    }
+    public static async Task<string[]> GeminiModels(IList<string> keys) {
+        var data=(IDictionary<string,object>)Json.DeserializeObject(await Gemini(keys,"models?pageSize=200",null));
+        return ((object[])data["models"]).Cast<IDictionary<string,object>>()
+            .Where(m=>m.ContainsKey("supportedGenerationMethods") && ((object[])m["supportedGenerationMethods"]).Contains("generateContent") && ((string)m["name"]).Contains("gemini"))
+            .Select(m=>((string)m["name"]).Substring("models/".Length)).ToArray();
+    }
+    public static string CleanKey(string raw,IList<string> keys) {
+        string key=(raw??"").Trim();
+        if(key.Length<20 || key.Length>200 || key.Any(c=>c<'!' || c>'~')) throw new Exception("คีย์ไม่ถูกต้อง · คัดลอกจาก Google AI Studio ทั้งบรรทัด");
+        if(keys.Contains(key)) throw new Exception("มีคีย์นี้อยู่แล้ว");
+        return key;
+    }
+    public static string Mask(string key) {return key.Length<12?"••••":key.Substring(0,4)+" •••• "+key.Substring(key.Length-4);}
     static string Nonce() {
         byte[] bytes=new byte[32]; using(var rng=RandomNumberGenerator.Create()) rng.GetBytes(bytes); return Url64(bytes);
     }

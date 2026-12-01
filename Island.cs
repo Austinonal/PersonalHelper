@@ -18,7 +18,7 @@ partial class Nocturne {
     TextBlock clock,focusTime,track,artist,homeDate;
     Button focusButton,play; WrapPanel transports;
     string fileName,fileText;
-    bool readingMedia,hotkey; int? previousLevel;
+    bool readingMedia,hotkey,lookKey; int? previousLevel; int blinks; ScaleTransform blink;
     DateTime hudUntil,mediaCheck;
     System.Management.ManagementEventWatcher lightWatcher;
     bool mediaKeysOnly;
@@ -37,16 +37,17 @@ partial class Nocturne {
     void LevelFlash(string label,int level){
         var bar=Find<ProgressBar>("HudBar");bar.Value=level;bar.Visibility=Visibility.Visible;Flash(label+"  "+level+"%",3);
     }
-    const int HotId=0x4E43;
+    const int HotId=0x4E43,LookId=0x4E44;
     [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr hwnd,int id,uint modifiers,uint vk);
     [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr hwnd,int id);
 
     void SetupIsland(){
         var eyes=Find<Canvas>("Eyes");
-        win.MouseMove+=(s,e)=>{if(!SystemParameters.ClientAreaAnimation)return;
+        var gaze=new TranslateTransform();blink=new ScaleTransform(1,1,17,9);var look=new TransformGroup();look.Children.Add(blink);look.Children.Add(gaze);eyes.RenderTransform=look;
+        win.MouseMove+=(s,e)=>{if(!Motion())return;
             var point=e.GetPosition(eyes);double x=Math.Max(-3,Math.Min(3,(point.X-17)/14)),y=Math.Max(-2,Math.Min(2,(point.Y-10)/18));
-            eyes.RenderTransform=new TranslateTransform(x,y);};
-        win.MouseLeave+=(s,e)=>eyes.RenderTransform=Transform.Identity;
+            gaze.BeginAnimation(TranslateTransform.XProperty,Ease(null,x,180));gaze.BeginAnimation(TranslateTransform.YProperty,Ease(null,y,180));};
+        win.MouseLeave+=(s,e)=>{gaze.BeginAnimation(TranslateTransform.XProperty,Ease(null,0,300));gaze.BeginAnimation(TranslateTransform.YProperty,Ease(null,0,300));};
         win.AllowDrop=true;
         win.PreviewDragOver+=(s,e)=>{e.Effects=!thinking&&e.Data.GetDataPresent(DataFormats.FileDrop)?DragDropEffects.Copy:DragDropEffects.None;e.Handled=true;};
         win.Drop+=(s,e)=>{e.Handled=true;if(thinking||!e.Data.GetDataPresent(DataFormats.FileDrop))return;
@@ -54,14 +55,19 @@ partial class Nocturne {
             try{if(paths.Length!=1)throw new IOException("เลือกไฟล์ข้อความครั้งละหนึ่งไฟล์");Attach(paths[0]);}catch(Exception ex){Hint(ex.Message);}};
         win.SourceInitialized+=(s,e)=>{
             var source=(HwndSource)PresentationSource.FromVisual(win);
-            hotkey=RegisterHotKey(source.Handle,HotId,0x4003,0x20);
+            hotkey=RegisterHotKey(source.Handle,HotId,0x4003,0x20);lookKey=RegisterHotKey(source.Handle,LookId,0x4003,0x53);
             source.AddHook(delegate(IntPtr h,int msg,IntPtr wp,IntPtr lp,ref bool handled){
-                if(msg==0x312&&wp.ToInt32()==HotId){bool open=drawer.Visibility!=Visibility.Visible;Expand(open);if(open)win.Activate();handled=true;}
+                if(msg==0x312&&wp.ToInt32()==HotId){bool open=!opened;Expand(open);if(open)win.Activate();handled=true;}
+                else if(msg==0x312&&wp.ToInt32()==LookId){handled=true;var ignored=AskAboutScreen();}
                 return IntPtr.Zero;});
-            source.Disposed+=(a,b)=>{hotkey=false;};
+            source.Disposed+=(a,b)=>{hotkey=lookKey=false;};
         };
-        win.Closing+=(s,e)=>{if(hotkey)UnregisterHotKey(new WindowInteropHelper(win).Handle,HotId);pulse.Stop();if(lightWatcher!=null){lightWatcher.Dispose();lightWatcher=null;}};
+        win.Closing+=(s,e)=>{if(hotkey)UnregisterHotKey(new WindowInteropHelper(win).Handle,HotId);if(lookKey)UnregisterHotKey(new WindowInteropHelper(win).Handle,LookId);pulse.Stop();if(lightWatcher!=null){lightWatcher.Dispose();lightWatcher=null;}};
         pulse.Tick+=(s,e)=>Tick();win.Loaded+=(s,e)=>{WatchBrightness();Tick();pulse.Start();};
+    }
+    Task AskAboutScreen(){
+        if(thinking)return Done();
+        return Guard(async()=>{await Look();tab="คุย";Expand(true);Show(tab);input.Focus();Hint("เห็นจอแล้ว · พิมพ์หรือกดพูดเพื่อถาม");});
     }
     static string ReadAttachment(string path){
         string ext=Path.GetExtension(path).ToLowerInvariant();
@@ -90,6 +96,9 @@ partial class Nocturne {
     }
     void Tick(){
         var now=DateTime.UtcNow;int left=Remaining(book,now);
+        if(Motion()&&++blinks%7==0){var shut=new DoubleAnimationUsingKeyFrames{Duration=TimeSpan.FromMilliseconds(230)};
+            shut.KeyFrames.Add(new EasingDoubleKeyFrame(.1,KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(90))));shut.KeyFrames.Add(new EasingDoubleKeyFrame(1,KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(230))));
+            blink.BeginAnimation(ScaleTransform.ScaleYProperty,shut);}
         if(book.FocusEnd>0 && left==0){
             book.FocusEnd=0;book.FocusLeft=0;try{Services.Save(book);}catch(Exception ex){Hint(ex.Message);}
             Flash("ครบเวลาโฟกัสแล้ว",8);
@@ -139,14 +148,14 @@ partial class Nocturne {
         var next=book.Entries.Where(x=>x.Kind=="Planner"&&!x.Done).OrderBy(x=>x.Day).FirstOrDefault();
         Label("งานถัดไป",13,"#B7D8CD");Label(next==null?"ไม่มีงานค้าง":next.Day+"   "+next.Text,17);
         var links=Row();Action(links,"เปิด Planner",()=>{Show("Planner");return Done();});Action(links,"คุยกับผู้ช่วย",()=>{Show("คุย");input.Focus();return Done();});
-        Action(links,"โฟลเดอร์",()=>{System.Diagnostics.Process.Start("explorer.exe");return Done();});
+        Action(links,"ถามเรื่องบนจอ",AskAboutScreen).Background=Paint("#345C9B");Action(links,"โฟลเดอร์",()=>{System.Diagnostics.Process.Start("explorer.exe");return Done();});
         Action(links,"เปิด Spotify",()=>{Services.Open("https://open.spotify.com/");return Done();});mediaCheck=DateTime.MinValue;
     }
     void IslandSettings(){
-        Label("แถบด้านบน",18);var switches=Row();
-        Action(switches,book.Floating?"รูปทรง · แคปซูลลอย":"รูปทรง · ติดขอบบน",()=>{book.Floating=!book.Floating;Services.Save(book);Place();Show(tab);return Done();});
-        Action(switches,book.LevelHud?"ระดับเสียง · เปิด":"ระดับเสียง · ปิด",()=>{book.LevelHud=!book.LevelHud;Services.Save(book);Show(tab);return Done();});
-        Action(switches,book.LightHud?"ความสว่าง · เปิด":"ความสว่าง · ปิด",()=>{book.LightHud=!book.LightHud;Services.Save(book);WatchBrightness();Show(tab);return Done();});
+        Label("แถบด้านบน",18);
+        Toggle("แคปซูลลอย","ปิดไว้เพื่อให้แถบติดขอบบนแบบ notch",book.Floating,v=>{book.Floating=v;Services.Save(book);Place();});
+        Toggle("แสดงระดับเสียง","กะพริบแถบเมื่อเปลี่ยนระดับเสียง",book.LevelHud,v=>{book.LevelHud=v;Services.Save(book);});
+        Toggle("แสดงความสว่าง","ต้องใช้จอที่รายงาน WMI brightness events",book.LightHud,v=>{book.LightHud=v;Services.Save(book);WatchBrightness();});
         Label(hotkey?"Ctrl + Alt + Space   เปิดหรือพับแถบ":"คลิกดวงตาเพื่อเปิดหรือพับแถบ",13,"#B7D8CD");
     }
 }
