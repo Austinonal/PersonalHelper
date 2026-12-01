@@ -27,9 +27,9 @@ partial class Nocturne {
     // Seven labelled tabs in the dock; everything else lives in the Tools hub so the dock stays readable.
     static readonly string[] tabs={"หน้าแรก","คุย","ปฏิทิน","Planner","Journal","เครื่องมือ","ตั้งค่า"};
     static readonly string[] tabIcons={"\uE80F","\uE8BD","\uE787","\uE9D5","\uE70B","\uE71D","\uE713"};
-    static readonly string[] tools={"โน้ต","บัญชี","คลิป","ส่งไฟล์","เวลา","สถิติ","แปลงไฟล์","ระบบ","แอป"};
-    static readonly string[] toolIcons={"\uE70F","\uE8C7","\uE77F","\uE724","\uE916","\uE9D9","\uE8B9","\uE7F4","\uE8A7"};
-    static readonly string[] toolNotes={"จดเร็ว ๆ","รายรับรายจ่าย","ประวัติคัดลอก","มือถือ ⇄ คอม","Pomodoro · จับเวลา","เวลาใช้งานแอป","รูปเป็น JPG PNG PDF","สเปค CPU RAM","เปิดแอป · ลิงก์"};
+    static readonly string[] tools={"โน้ต","บัญชี","คลิป","ชั้นวาง","ส่งไฟล์","แปลงไฟล์","เวลา","สถิติ","สภาพอากาศ","แปลงหน่วย","เวลาโลก","ข้อความ","ระบบ","AI Coding","แอป"};
+    static readonly string[] toolIcons={"\uE70F","\uE8C7","\uE77F","\uE8B7","\uE724","\uE8B9","\uE916","\uE9D9","\uE706","\uE8EF","\uE909","\uE8F2","\uE7F4","\uE943","\uE8A7"};
+    static readonly string[] toolNotes={"จดเร็ว ๆ · เช็กลิสต์","รายรับรายจ่าย","ประวัติคัดลอก · ปักหมุด","พักไฟล์ ลากเข้าออก","มือถือ ⇄ คอม","รูปเป็น JPG PNG PDF","Pomodoro · จับเวลา","เวลาใช้งานแอป","วันนี้และวันถัดไป","ความยาว เงิน ไร่","เวลาเมืองอื่น","โน้ตบนแถบ","CPU RAM Wi-Fi","Claude Code tokens","เปิดแอป · ลิงก์"};
     static readonly FontFamily Icons=new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets");
     static TextBlock Glyph(string code,double size=15){return new TextBlock{Text=code,FontFamily=Icons,FontSize=size,HorizontalAlignment=HorizontalAlignment.Center,TextWrapping=TextWrapping.NoWrap};}
     Button Styled(Button button,string style){button.Style=(Style)win.FindResource(style);return button;}
@@ -61,10 +61,19 @@ partial class Nocturne {
         try{
             string png=Path.Combine(folder,"dot.png");using(var dot=new System.Drawing.Bitmap(3,2))dot.Save(png,System.Drawing.Imaging.ImageFormat.Png);
             var heads=new Dictionary<string,byte[]>{{"JPG",new byte[]{0xFF,0xD8}},{"PNG",new byte[]{0x89,0x50}},{"ICO",new byte[]{0,0,1,0}},{"PDF",System.Text.Encoding.ASCII.GetBytes("%PDF")}};
+            string logs=Path.Combine(folder,"logs");Directory.CreateDirectory(logs);string written=DateTime.UtcNow.ToString("o");
+            File.WriteAllLines(Path.Combine(logs,"s.jsonl"),new[]{
+                "{\"type\":\"assistant\",\"timestamp\":\""+written+"\",\"message\":{\"id\":\"m1\",\"model\":\"claude-x\",\"usage\":{\"input_tokens\":10,\"output_tokens\":5,\"cache_read_input_tokens\":100}}}",
+                "{\"type\":\"assistant\",\"timestamp\":\""+written+"\",\"message\":{\"id\":\"m1\",\"model\":\"claude-x\",\"usage\":{\"input_tokens\":10,\"output_tokens\":5}}}",
+                "{\"type\":\"user\",\"message\":{\"content\":\"hi\"}}","not json \"usage\""});
+            var usage=ReadCoding(logs);if(usage.Messages!=1||usage.Input!=10||usage.Output!=5||usage.CacheRead!=100||usage.Days[Stamp(DateTime.Today)]!=15||usage.Models["claude-x"]!=15)throw new Exception("coding log");
             foreach(var h in heads)if(!File.ReadAllBytes(ConvertImage(png,h.Key,80,100)).Take(h.Value.Length).SequenceEqual(h.Value))throw new Exception("convert "+h.Key);
             ConvertImage(png,"PNG",80,50);if(!File.Exists(Path.Combine(folder,"dot-nocturne (2).png")))throw new Exception("convert keeps existing files");
         }finally{Directory.Delete(folder,true);}
         if(DropServer.SafeName("../../a.exe")!="a.exe"||DropServer.SafeName("x\\y:z.txt")!="y_z.txt"||DropServer.SafeName("NUL.txt")!="_NUL.txt"||Qr.Encode("hi").GetLength(0)!=21)throw new Exception("drop");
+        if(Math.Abs(ConvertUnit("ความยาว",1,"กม.","เมตร",null)-1000)>1e-9||Math.Abs(ConvertUnit("อุณหภูมิ",100,"°C","°F",null)-212)>1e-9||Math.Abs(ConvertUnit("พื้นที่",1,"ไร่","ตร.วา",null)-400)>1e-9
+            ||Math.Abs(ConvertUnit("เงิน",2,"USD","THB",new Dictionary<string,object>{{"USD",1},{"THB",34m}})-68)>1e-9||Sky(0)!="ท้องฟ้าแจ่มใส"||Sky(63)!="ฝนตก"||Tokens(1500)!="1.5K"||Tokens(2500000)!="2.5M")throw new Exception("extras");
+        if(ToggleLine("a\n[ ] b",1)!="a\n[x] b"||Box("- [X] c")!=2||Box("plain")!=0||Holiday(new DateTime(2026,12,5))!="วันพ่อแห่งชาติ")throw new Exception("notes/holidays");
         if(Size(512)!="512 B"||Size(1610612736)!="1.5 GB"||Busy(25,100)!=75||Busy(5,0)!=0)throw new Exception("machine");
         var keys=new List<string>{"AIzaSyA-1234567890abcdefgh"};bool duplicate=false,spaced=false;
         try{Services.CleanKey(" AIzaSyA-1234567890abcdefgh ",keys);}catch{duplicate=true;}
@@ -189,7 +198,7 @@ partial class Nocturne {
     void Show(string name){
         bool moved=renderedTab!=name;renderedTab=tab=name;page.Children.Clear();input=null;Hint("");
         foreach(Button btn in nav.Children){bool on=(string)btn.Tag==name||((string)btn.Tag=="เครื่องมือ"&&tools.Contains(name));btn.Background=on?Paint("#26262B"):Brushes.Transparent;btn.Foreground=Paint(on?"#F4F4F5":"#A1A1AA");}
-        if(name=="หน้าแรก")Home();else if(name=="คุย") Conversation();else if(name=="ระบบ")Machine();else if(name=="ปฏิทิน")Calendar();else if(name=="เครื่องมือ")Hub();else if(name=="ส่งไฟล์")DropPage();else if(name=="เวลา")Timers();else if(name=="สถิติ")ScreenTime();else if(name=="แปลงไฟล์")Converter();else if(name=="คลิป")Clips();else if(name=="แอป") Apps();else if(name=="ตั้งค่า") Settings();else Notebook(name);
+        if(name=="หน้าแรก")Home();else if(name=="คุย") Conversation();else if(name=="ระบบ")Machine();else if(name=="ปฏิทิน")Calendar();else if(name=="เครื่องมือ")Hub();else if(name=="ส่งไฟล์")DropPage();else if(name=="สภาพอากาศ")WeatherPage();else if(name=="แปลงหน่วย")UnitsPage();else if(name=="เวลาโลก")ClockPage();else if(name=="ข้อความ")MessagePage();else if(name=="ชั้นวาง")ShelfPage();else if(name=="AI Coding")CodingPage();else if(name=="เวลา")Timers();else if(name=="สถิติ")ScreenTime();else if(name=="แปลงไฟล์")Converter();else if(name=="คลิป")Clips();else if(name=="แอป") Apps();else if(name=="ตั้งค่า") Settings();else Notebook(name);
         if(moved)Find<ScrollViewer>("Scroller").ScrollToTop();
         if(moved&&Motion()){
             int turn=++fade;page.CacheMode=new BitmapCache{SnapsToDevicePixels=true};var reveal=Ease(0,1,160);
@@ -213,7 +222,7 @@ partial class Nocturne {
             words.Children.Add(new TextBlock{Text=name,FontSize=13,FontWeight=FontWeights.SemiBold,Foreground=Paint("#F4F4F5"),TextWrapping=TextWrapping.NoWrap});
             words.Children.Add(new TextBlock{Text=toolNotes[i],FontSize=11,Foreground=Paint("#A1A1AA"),TextWrapping=TextWrapping.NoWrap,TextTrimming=TextTrimming.CharacterEllipsis});
             var tile=Action(grid,"",()=>{Show(name);return Done();});tile.Content=face;tile.HorizontalContentAlignment=HorizontalAlignment.Left;
-            tile.Background=Paint("#141417");tile.Padding=new Thickness(12,9,10,9);tile.Margin=new Thickness(3);tile.ToolTip=name+" · "+toolNotes[i];
+            tile.Background=Paint("#141417");tile.Padding=new Thickness(11,7,9,7);tile.Margin=new Thickness(3);tile.ToolTip=name+" · "+toolNotes[i];
             System.Windows.Automation.AutomationProperties.SetName(tile,name);
         }
     }
@@ -357,6 +366,12 @@ partial class Nocturne {
         remove.Content=Glyph("",13);remove.ToolTip="ลบ";remove.MinHeight=28;remove.Margin=new Thickness(0);System.Windows.Automation.AutomationProperties.SetName(remove,"ลบรายการ");
         DockPanel.SetDock(remove,Dock.Right);
     }
+    // Checklist lines look like "[ ] milk" or "- [x] eggs".
+    static int Box(string line){string t=line.TrimStart().TrimStart('-','*').TrimStart();return t.StartsWith("[ ]")?1:t.StartsWith("[x]",StringComparison.OrdinalIgnoreCase)?2:0;}
+    static string ToggleLine(string text,int index){
+        var lines=text.Split('\n');int state=Box(lines[index]);if(state==0)return text;int at=lines[index].IndexOf('[');
+        lines[index]=lines[index].Substring(0,at)+(state==1?"[x]":"[ ]")+lines[index].Substring(at+3);return String.Join("\n",lines);
+    }
     void AskWith(string name,string text,string question){fileName=name;fileText=text.Length>60000?text.Substring(text.Length-60000):text;draft=question;Show("คุย");input.Focus();}
     void Notebook(string kind){
         bool money=kind=="บัญชี",plan=kind=="Planner",diary=kind=="Journal",memo=kind=="โน้ต";var today=DateTime.Today;
@@ -378,7 +393,7 @@ partial class Nocturne {
                 b.Content=face;b.Padding=new Thickness(9,4,10,4);if(mood==m)b.Background=Paint("#33333B");choices.Add(b);
             }
         }
-        var note=Field("",diary||memo);System.Windows.Automation.AutomationProperties.SetName(note,plan?"งานใหม่":"ข้อความ");
+        var note=Field("",diary||memo);if(memo)Label("ขึ้นบรรทัดด้วย [ ] เพื่อทำเช็กลิสต์ที่ติ๊กได้",11,"#8B8B94");System.Windows.Automation.AutomationProperties.SetName(note,plan?"งานใหม่":"ข้อความ");
         DatePicker day=null;
         if(plan){var quick=Row();foreach(int add in new[]{0,1,7}){int shift=add;Action(quick,shift==0?"วันนี้":shift==1?"พรุ่งนี้":"สัปดาห์หน้า",()=>{day.SelectedDate=today.AddDays(shift);return Done();});}}
         else if(!memo)Label("วันที่",13,"#A1A1AA");
@@ -419,7 +434,15 @@ partial class Nocturne {
                 var foot=new DockPanel{Margin=new Thickness(0,2,0,0)};page.Children.Add(foot);Remove(foot,item,kind);
                 int feel=Array.IndexOf(moods,item.Mood);if(feel>=0)Chip(foot,item.Mood,moodColors[feel]);
             }else if(memo){
-                Label(item.Text,14).Margin=new Thickness(2,4,2,2);
+                var lines=item.Text.Split('\n');
+                if(!lines.Any(l=>Box(l)!=0))Label(item.Text,14).Margin=new Thickness(2,4,2,2);
+                else for(int i=0;i<lines.Length;i++){
+                    int state=Box(lines[i]),at=i;if(state==0){if(lines[i].Trim()!="")Label(lines[i].Trim(),13);continue;}
+                    var line=new DockPanel();page.Children.Add(line);
+                    var tick=Styled(Action(line,"",()=>{string before=item.Text;item.Text=ToggleLine(item.Text,at);try{Services.Save(book);}catch{item.Text=before;throw;}Show(kind);return Done();}),"Icon");
+                    tick.Content=Glyph(state==2?"\uE930":"\uEA3A",14);tick.Foreground=Paint(state==2?"#4ADE80":"#A1A1AA");tick.MinHeight=24;tick.MinWidth=24;tick.Padding=new Thickness(3);tick.Margin=new Thickness(-4,0,2,0);DockPanel.SetDock(tick,Dock.Left);
+                    var words=new TextBlock{Text=lines[i].Substring(lines[i].IndexOf('[')+3).Trim(),FontSize=13,Foreground=Paint(state==2?"#8B8B94":"#F4F4F5"),TextWrapping=TextWrapping.Wrap};if(state==2)words.TextDecorations=TextDecorations.Strikethrough;line.Children.Add(words);
+                }
                 var foot=new DockPanel{Margin=new Thickness(0,2,0,0)};page.Children.Add(foot);Remove(foot,item,kind);
                 string text=item.Text;
                 DockPanel.SetDock(Mini(foot,"\uE8BD","ถามผู้ช่วย",()=>{draft=text;Show("คุย");input.Focus();return Done();}),Dock.Right);
@@ -456,10 +479,10 @@ partial class Nocturne {
             if(found.Children.Count==0)found.Children.Add(new TextBlock{Text="ไม่พบแอปชื่อนี้",FontSize=12,Foreground=Paint("#8B8B94"),Margin=new Thickness(3)});};
         Group(launcher);
         int shortcuts=page.Children.Count;Label("ค้นหาบนเว็บ",14);var term=Field("");var row=Row();
-        foreach(var site in new[]{"Google","YouTube","GitHub","ChatGPT","Perplexity","Spotify","Gmail","Calendar"}){
+        foreach(var site in new[]{"Google","YouTube","GitHub","Stack Overflow","ChatGPT","Perplexity","Spotify","Gmail","Calendar"}){
             string name=site;Action(row,name,()=>{string query=Uri.EscapeDataString(term.Text.Trim());
                 string url=name=="Spotify"?"https://open.spotify.com/search/"+query:name=="GitHub"?(query==""?"https://github.com/":"https://github.com/search?q="+query):name=="YouTube"?(query==""?"https://www.youtube.com/":"https://www.youtube.com/results?search_query="+query):name=="Gmail"?"https://mail.google.com/":name=="Calendar"?"https://calendar.google.com/"
-                    :name=="ChatGPT"?(query==""?"https://chatgpt.com/":"https://chatgpt.com/?q="+query):name=="Perplexity"?(query==""?"https://www.perplexity.ai/":"https://www.perplexity.ai/search?q="+query)
+                    :name=="Stack Overflow"?(query==""?"https://stackoverflow.com/":"https://stackoverflow.com/search?q="+query):name=="ChatGPT"?(query==""?"https://chatgpt.com/":"https://chatgpt.com/?q="+query):name=="Perplexity"?(query==""?"https://www.perplexity.ai/":"https://www.perplexity.ai/search?q="+query)
                     :(query==""?"https://www.google.com/":"https://www.google.com/search?q="+query);
                 Services.Open(url);return Done();});
         }

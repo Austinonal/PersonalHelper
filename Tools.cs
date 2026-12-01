@@ -107,16 +107,7 @@ partial class Nocturne {
         Toggle("นับเวลาใช้งาน","นับเฉพาะตอนใช้เครื่อง หยุดเมื่อไม่ขยับ 2 นาที · เก็บในเครื่อง 14 วัน",!book.NoTracking,v=>{book.NoTracking=!v;Services.Save(book);});
         Group(summary);
         int week=page.Children.Count;Label("7 วันล่าสุด",12,"#8B8B94");
-        var bars=new Grid{Height=76,Margin=new Thickness(0,6,0,0)};var labels=new Grid();
-        var days=Enumerable.Range(0,7).Select(i=>today.AddDays(i-6)).ToList();int most=Math.Max(60,days.Max(d=>Used(d)));
-        for(int i=0;i<7;i++){
-            bars.ColumnDefinitions.Add(new ColumnDefinition());labels.ColumnDefinitions.Add(new ColumnDefinition());int used=Used(days[i]);
-            var bar=new Border{CornerRadius=new CornerRadius(4),Margin=new Thickness(4,0,4,0),VerticalAlignment=VerticalAlignment.Bottom,Height=Math.Max(3,70.0*used/most),
-                Background=Paint(days[i]==today?"#60A5FA":"#3A3A42"),ToolTip=days[i].ToString("dddd",Thai)+" · "+Span(used)};
-            Grid.SetColumn(bar,i);bars.Children.Add(bar);
-            var name=new TextBlock{Text=days[i].ToString("ddd",Thai),FontSize=11,Foreground=Paint("#8B8B94"),HorizontalAlignment=HorizontalAlignment.Center};Grid.SetColumn(name,i);labels.Children.Add(name);
-        }
-        page.Children.Add(bars);page.Children.Add(labels);
+        WeekBars(d=>Used(d),v=>Span((int)v));
         Group(week);
         int top=page.Children.Count;Label("แอปที่ใช้วันนี้",12,"#8B8B94");
         foreach(var app in day.OrderByDescending(x=>x.Value).Take(6)){ProgressBar bar;var text=Meter(app.Key,out bar);bar.Value=total==0?0:100.0*app.Value/total;bar.Foreground=Paint("#60A5FA");text.Text=Span(app.Value);}
@@ -124,7 +115,7 @@ partial class Nocturne {
         Group(top);
     }
     // ---------- Image converter ----------
-    readonly List<string> toConvert=new List<string>(); string convertTo="JPG"; int quality=85,scale=100;
+    readonly List<string> toConvert=new List<string>(); string convertTo="JPG"; int quality=85,scale=100,maxKb;
     static readonly string[] imageTypes={".jpg",".jpeg",".png",".bmp",".gif",".tif",".tiff"};
     static bool IsImage(string path){return imageTypes.Contains(Path.GetExtension(path).ToLowerInvariant());}
     void AddImages(IEnumerable<string> paths){
@@ -145,43 +136,52 @@ partial class Nocturne {
         var formats=Row();foreach(var f in new[]{"JPG","PNG","ICO","PDF"}){string format=f;var chip=Action(formats,format,()=>{convertTo=format;Show(tab);return Done();});if(format==convertTo)chip.Background=Paint("#33333B");}
         if(convertTo=="JPG"||convertTo=="PDF"){Label("คุณภาพ",12,"#8B8B94");var q=Row();foreach(int v in new[]{60,85,95}){int level=v;var chip=Action(q,level+"%",()=>{quality=level;Show(tab);return Done();});if(level==quality)chip.Background=Paint("#33333B");}}
         Label("ขนาด",12,"#8B8B94");var size=Row();foreach(int v in new[]{100,75,50,25}){int percent=v;var chip=Action(size,percent==100?"เท่าเดิม":percent+"%",()=>{scale=percent;Show(tab);return Done();});if(percent==scale)chip.Background=Paint("#33333B");}
+        if(convertTo=="JPG"||convertTo=="PDF"){Label("ขนาดไฟล์ไม่เกิน",12,"#8B8B94");var fit=Row();foreach(int v in new[]{0,200,500,1000}){int kb=v;var chip=Action(fit,kb==0?"ไม่จำกัด":kb>=1000?"1 MB":kb+" KB",()=>{maxKb=kb;Show(tab);return Done();});if(kb==maxKb)chip.Background=Paint("#33333B");}}
         if(convertTo=="ICO")Label("ICO ย่อให้ไม่เกิน 256 px",12,"#8B8B94");
         Group(options);
         int run=page.Children.Count;Label("พร้อมแปลง",14);
         var go=Row();
         Action(go,"แปลง "+toConvert.Count+" รูป",async()=>{
             if(toConvert.Count==0)throw new Exception("เลือกรูปก่อน");
-            var list=toConvert.ToList();string format=convertTo;int q=quality,s=scale;
-            var made=await Task.Run(()=>list.Select(p=>ConvertImage(p,format,q,s)).ToList());
+            var list=toConvert.ToList();string format=convertTo;int q=quality,s=scale,limit=maxKb;
+            var made=await Task.Run(()=>list.Select(p=>ConvertImage(p,format,q,s,limit)).ToList());
             lastOutput=made.Last();toConvert.Clear();Show(tab);Hint("แปลงแล้ว "+made.Count+" ไฟล์ · "+Path.GetFileName(lastOutput));
         }).Background=Paint("#2563EB");
         if(lastOutput!=null)Action(go,"เปิดโฟลเดอร์",()=>{Process.Start("explorer.exe","/select,\""+lastOutput+"\"");return Done();});
         Group(run);
     }
     string lastOutput;
-    static string ConvertImage(string path,string format,int quality,int scale){
+    static byte[] Render(Bitmap source,int w,int h,string format,int quality){
+        using(var image=new Bitmap(w,h)){
+            using(var g=Graphics.FromImage(image)){
+                g.InterpolationMode=System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+                if(format=="JPG"||format=="PDF")g.Clear(System.Drawing.Color.White); // JPEG has no transparency
+                g.DrawImage(source,0,0,w,h);
+            }
+            using(var ms=new MemoryStream()){
+                if(format=="PNG"||format=="ICO")image.Save(ms,ImageFormat.Png);
+                else using(var settings=new EncoderParameters(1)){
+                    settings.Param[0]=new EncoderParameter(System.Drawing.Imaging.Encoder.Quality,(long)quality);
+                    image.Save(ms,ImageCodecInfo.GetImageEncoders().First(c=>c.FormatID==ImageFormat.Jpeg.Guid),settings);
+                }
+                return ms.ToArray();
+            }
+        }
+    }
+    // maxKb>0 (JPG/PDF only): lower quality down to 45, then shrink 15% at a time until the file fits.
+    static string ConvertImage(string path,string format,int quality,int scale,int maxKb=0){
         using(var source=new Bitmap(path)){
             int w=Math.Max(1,source.Width*scale/100),h=Math.Max(1,source.Height*scale/100);
             if(format=="ICO"){double fit=Math.Min(1,256.0/Math.Max(w,h));w=Math.Max(1,(int)(w*fit));h=Math.Max(1,(int)(h*fit));}
-            using(var image=new Bitmap(w,h)){
-                using(var g=Graphics.FromImage(image)){
-                    g.InterpolationMode=System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
-                    if(format=="JPG"||format=="PDF")g.Clear(System.Drawing.Color.White); // JPEG has no transparency
-                    g.DrawImage(source,0,0,w,h);
-                }
-                string target=DropServer.Unique(Path.Combine(Path.GetDirectoryName(path),Path.GetFileNameWithoutExtension(path)+"-nocturne."+format.ToLowerInvariant()));
-                byte[] data;
-                using(var ms=new MemoryStream()){
-                    if(format=="PNG"||format=="ICO")image.Save(ms,ImageFormat.Png);
-                    else using(var settings=new EncoderParameters(1)){
-                        settings.Param[0]=new EncoderParameter(System.Drawing.Imaging.Encoder.Quality,(long)quality);
-                        image.Save(ms,ImageCodecInfo.GetImageEncoders().First(c=>c.FormatID==ImageFormat.Jpeg.Guid),settings);
-                    }
-                    data=ms.ToArray();
-                }
-                File.WriteAllBytes(target,format=="ICO"?IcoFile(data,w,h):format=="PDF"?Pdf(data,w,h):data);
-                return target;
+            bool squeeze=maxKb>0&&(format=="JPG"||format=="PDF");byte[] data;
+            for(int tries=0;;tries++){
+                data=Render(source,w,h,format,quality);
+                if(!squeeze||data.Length<=maxKb*1024||tries>=20||(w<=16&&h<=16))break;
+                if(quality>45)quality-=10;else{w=Math.Max(1,w*85/100);h=Math.Max(1,h*85/100);}
             }
+            string target=DropServer.Unique(Path.Combine(Path.GetDirectoryName(path),Path.GetFileNameWithoutExtension(path)+"-nocturne."+format.ToLowerInvariant()));
+            File.WriteAllBytes(target,format=="ICO"?IcoFile(data,w,h):format=="PDF"?Pdf(data,w,h):data);
+            return target;
         }
     }
     // Single-image .ico holding a PNG (supported since Windows Vista).

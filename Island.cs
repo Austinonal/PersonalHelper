@@ -52,8 +52,10 @@ partial class Nocturne {
         win.PreviewDragOver+=(s,e)=>{e.Effects=!thinking&&e.Data.GetDataPresent(DataFormats.FileDrop)?DragDropEffects.Copy:DragDropEffects.None;e.Handled=true;};
         win.Drop+=(s,e)=>{e.Handled=true;if(thinking||!e.Data.GetDataPresent(DataFormats.FileDrop))return;
             var paths=(string[])e.Data.GetData(DataFormats.FileDrop);
-            if(paths.All(IsImage)){tab="แปลงไฟล์";Expand(true);AddImages(paths);return;}
-            tab="คุย";Expand(true);
+            // Converter and chat take drops while open; everywhere else files are parked on the shelf.
+            if(opened&&tab=="แปลงไฟล์"&&paths.Any(IsImage)){AddImages(paths);return;}
+            if(opened&&tab=="ส่งไฟล์"&&drop!=null){lock(drop.Shared)drop.Shared.AddRange(paths.Where(File.Exists).Where(f=>!drop.Shared.Contains(f)));Show(tab);return;}
+            if(!(opened&&tab=="คุย"&&paths.Length==1&&!IsImage(paths[0]))){Shelve(paths);return;}
             try{if(paths.Length!=1)throw new IOException("เลือกไฟล์ข้อความครั้งละหนึ่งไฟล์");Attach(paths[0]);}catch(Exception ex){Hint(ex.Message);}};
         win.SourceInitialized+=(s,e)=>{
             var source=(HwndSource)PresentationSource.FromVisual(win);
@@ -107,21 +109,22 @@ partial class Nocturne {
             book.FocusEnd=0;book.FocusLeft=0;FinishFocus();try{Services.Save(book);}catch(Exception ex){Hint(ex.Message);}
             System.Media.SystemSounds.Asterisk.Play();
         }
-        TimerTick(now);TrackUsage();
+        TimerTick(now);TrackUsage();SampleLoad();LoadWeather(false);
+        if(opened&&tab=="เวลาโลก"&&DateTime.Now.Second==0)Show(tab);
         if(QuickOn()&&now>quickUntil&&!quick.IsKeyboardFocusWithin&&!quick.IsMouseOver&&!thinking&&!recording&&listener==null)HideQuick();
         if(book.LevelHud){try{var level=AudioLevel.Read();if(level.HasValue&&previousLevel.HasValue&&level!=previousLevel)LevelFlash("เสียง",level.Value);previousLevel=level;}catch{previousLevel=null;}}
         else previousLevel=null;
         string timer=Duration(left>0?left:FocusLength());
         if(now>=hudUntil)Find<ProgressBar>("HudBar").Visibility=Visibility.Collapsed;
         int busy=(int)Math.Max(0,(now-busySince).TotalSeconds);string since=(busy/60)+":"+(busy%60).ToString("00");
-        if(now>=hudUntil)mode.Text=recording||listener!=null?"● กำลังฟัง "+since:thinking?"✱ กำลังคิด "+since:book.FocusEnd>0?timer:book.BreakEnd>0?"พัก "+Duration((int)Math.Max(0,Math.Ceiling((book.BreakEnd-now.Ticks)/(double)TimeSpan.TicksPerSecond)))
+        if(now>=hudUntil)mode.Text=recording||listener!=null?"● กำลังฟัง "+since:thinking?"✱ กำลังคิด "+since:banner!=null?banner:book.FocusEnd>0?timer:book.BreakEnd>0?"พัก "+Duration((int)Math.Max(0,Math.Ceiling((book.BreakEnd-now.Ticks)/(double)TimeSpan.TicksPerSecond)))
             :countdownEnd.HasValue?"◔ "+Clock(countdownEnd.Value-now):watchStart.HasValue?"◷ "+Clock(Elapsed()):book.FocusLeft>0?"หยุด "+timer:(book.AutoScreen?"◉ ":"")+book.Persona.ToUpperInvariant();
         string eye=thinking?"#FBBF24":recording||listener!=null?"#F87171":now<doneUntil?"#4ADE80":book.Persona=="Trickster"?"#FBCFE8":"#F4F4F5";
         if(eye!=eyeColor){eyeColor=eye;((System.Windows.Shapes.Path)Find<Canvas>("Eyes").Children[0]).Fill=Paint(eye);}
         if(drawer.Visibility!=Visibility.Visible&&Math.Abs(shell.Width-Math.Min(Folded(),SystemParameters.WorkArea.Width))>1)Place();
         if(book.AutoScreen&&!opened&&!grabbing&&now>=frameDue){frameDue=now.AddSeconds(4);GrabFrame();}
         if(clock!=null){var power=System.Windows.Forms.SystemInformation.PowerStatus;bool battery=!power.BatteryChargeStatus.HasFlag(System.Windows.Forms.BatteryChargeStatus.NoSystemBattery);
-            clock.Text=DateTime.Now.ToString("ddd d MMM  HH:mm",System.Globalization.CultureInfo.GetCultureInfo("th-TH"))+(battery?"  ·  "+(power.PowerLineStatus==System.Windows.Forms.PowerLineStatus.Online?"ชาร์จ ":"")+Math.Round(power.BatteryLifePercent*100)+"%":"");}
+            clock.Text=DateTime.Now.ToString("ddd d MMM  HH:mm",System.Globalization.CultureInfo.GetCultureInfo("th-TH"))+(weather!=null?"  ·  "+Degrees(Part(weather,"current")["temperature_2m"]):"")+(battery?"  ·  "+(power.PowerLineStatus==System.Windows.Forms.PowerLineStatus.Online?"ชาร์จ ":"")+Math.Round(power.BatteryLifePercent*100)+"%":"");}
         if(drop!=null&&now>dropUntil){StopDrop();Flash("ปิด Drop แล้ว",5);if(opened&&tab=="ส่งไฟล์")Show(tab);}
         if(tab=="ระบบ"&&drawer.Visibility==Visibility.Visible)RefreshMachine();
         if(tab!="หน้าแรก"||drawer.Visibility!=Visibility.Visible)return;
@@ -133,7 +136,7 @@ partial class Nocturne {
     void Flash(string text,int seconds){mode.Text=text;hudUntil=DateTime.UtcNow.AddSeconds(seconds);}
     // The pill widens while something is running so the live status fits.
     double Folded(){return QuickOn()?420:Pill();}
-    double Pill(){return thinking||recording||listener!=null||DateTime.UtcNow<hudUntil?280:212;}
+    double Pill(){return thinking||recording||listener!=null||banner!=null||DateTime.UtcNow<hudUntil?280:212;}
     TextBlock Spinner(){
         var g=Glyph("\uE895");if(!Motion())return g;
         g.RenderTransformOrigin=new Point(.5,.5);spin=new RotateTransform();g.RenderTransform=spin;

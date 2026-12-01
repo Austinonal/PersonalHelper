@@ -11,6 +11,11 @@ partial class Nocturne {
     readonly Dictionary<string,List<string[]>> events=new Dictionary<string,List<string[]>>();
     bool loadingEvents;
     static readonly string[] weekdays={"อา","จ","อ","พ","พฤ","ศ","ส"};
+    // shortcut: fixed-date Thai holidays only; มาฆบูชา วิสาขบูชา อาสาฬหบูชา follow the lunar calendar and need a yearly table.
+    static readonly Dictionary<string,string> holidays=new Dictionary<string,string>{{"01-01","วันขึ้นปีใหม่"},{"04-06","วันจักรี"},{"04-13","วันสงกรานต์"},{"04-14","วันสงกรานต์"},{"04-15","วันสงกรานต์"},
+        {"05-01","วันแรงงาน"},{"05-04","วันฉัตรมงคล"},{"06-03","วันเฉลิมพระชนมพรรษาพระราชินี"},{"07-28","วันเฉลิมพระชนมพรรษา ร.10"},{"08-12","วันแม่แห่งชาติ"},
+        {"10-13","วันนวมินทรมหาราช"},{"10-23","วันปิยมหาราช"},{"12-05","วันพ่อแห่งชาติ"},{"12-10","วันรัฐธรรมนูญ"},{"12-31","วันสิ้นปี"}};
+    static string Holiday(DateTime day){string name;return holidays.TryGetValue(day.ToString("MM-dd",System.Globalization.CultureInfo.InvariantCulture),out name)?name:null;}
     // Sunday-first grid, as Thai wall calendars are laid out.
     static DateTime GridStart(DateTime month){return month.AddDays(-(int)month.DayOfWeek);}
     static string MonthKey(DateTime day){return day.ToString("yyyy-MM",System.Globalization.CultureInfo.InvariantCulture);}
@@ -45,13 +50,13 @@ partial class Nocturne {
         for(int i=0;i<42;i++){
             var date=start.AddDays(i);bool inMonth=date.Month==calMonth.Month,isToday=date==today,picked=date==calDay;
             var face=new StackPanel();
-            face.Children.Add(new TextBlock{Text=date.Day.ToString(),FontSize=12,HorizontalAlignment=HorizontalAlignment.Center,Foreground=Paint(isToday?"#0A0A0B":inMonth?"#F4F4F5":"#6B6B74")});
+            face.Children.Add(new TextBlock{Text=date.Day.ToString(),FontSize=12,HorizontalAlignment=HorizontalAlignment.Center,Foreground=Paint(isToday?"#0A0A0B":Holiday(date)!=null&&inMonth?"#F87171":inMonth?"#F4F4F5":"#6B6B74")});
             face.Children.Add(new TextBlock{Text="•",FontSize=11,HorizontalAlignment=HorizontalAlignment.Center,Margin=new Thickness(0,-5,0,-3),Foreground=Paint(isToday?"#0A0A0B":"#60A5FA"),
                 Visibility=marked.Contains(Stamp(date))?Visibility.Visible:Visibility.Hidden});
             var cell=Action(grid,"",()=>{calDay=date;calMonth=new DateTime(date.Year,date.Month,1);Show(tab);return Done();});
             cell.Content=face;cell.Padding=new Thickness(0,1,0,0);cell.MinHeight=24;cell.Margin=new Thickness(1);
             cell.Background=isToday?Paint("#FAFAFA"):picked?Paint("#2563EB"):Brushes.Transparent;
-            System.Windows.Automation.AutomationProperties.SetName(cell,date.ToString("d MMMM yyyy",Thai));
+            System.Windows.Automation.AutomationProperties.SetName(cell,date.ToString("d MMMM yyyy",Thai));if(Holiday(date)!=null)cell.ToolTip=Holiday(date);
         }
         Group(month);
         int agenda=page.Children.Count;
@@ -64,10 +69,12 @@ partial class Nocturne {
             var hero=new DockPanel{Margin=new Thickness(2,2,2,0)};page.Children.Add(hero);
             var time=new TextBlock{Text=next[1],FontSize=20,FontFamily=new FontFamily("Cascadia Mono, Consolas"),Foreground=Brushes.White};DockPanel.SetDock(time,Dock.Right);hero.Children.Add(time);
             var what=new StackPanel();hero.Children.Add(what);
-            what.Children.Add(new TextBlock{Text=calDay==today?"ถัดไป":"นัดแรก",FontSize=11,Foreground=Paint("#8B8B94")});
+            var left=calDay==today?DateTime.Today.Add(TimeSpan.ParseExact(next[1],"hh\\:mm",System.Globalization.CultureInfo.InvariantCulture))-DateTime.Now:TimeSpan.Zero;
+            what.Children.Add(new TextBlock{Text=calDay==today?"ถัดไป · อีก "+(left.TotalHours>=1?(int)left.TotalHours+" ชม. ":"")+left.Minutes+" นาที":"นัดแรก",FontSize=11,Foreground=Paint("#8B8B94")});
             what.Children.Add(new TextBlock{Text=next[2],FontSize=16,FontWeight=FontWeights.SemiBold,Foreground=Brushes.White,TextTrimming=TextTrimming.CharacterEllipsis,TextWrapping=TextWrapping.NoWrap});
         }
         Timeline(dayEvents,calDay==today);
+        if(Holiday(calDay)!=null)Agenda("วันหยุด",Holiday(calDay),"#F87171");
         foreach(var e in dayEvents)Agenda(e[1]==""?"ทั้งวัน":e[1],e[2],"#60A5FA");
         foreach(var t in tasks)Agenda(t.Done?"เสร็จ":"งาน",t.Text,t.Done?"#8B8B94":"#FBBF24");
         foreach(var n in notes)Agenda("บันทึก",n.Text.Length>80?n.Text.Substring(0,80)+"…":n.Text,n.Mood!=null&&Array.IndexOf(moods,n.Mood)>=0?moodColors[Array.IndexOf(moods,n.Mood)]:"#A1A1AA");
