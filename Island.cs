@@ -118,7 +118,7 @@ partial class Nocturne {
             :countdownEnd.HasValue?"◔ "+Clock(countdownEnd.Value-now):watchStart.HasValue?"◷ "+Clock(Elapsed()):book.FocusLeft>0?"หยุด "+timer:(book.AutoScreen?"◉ ":"")+book.Persona.ToUpperInvariant();
         string eye=thinking?"#FBBF24":recording||listener!=null?"#F87171":now<doneUntil?"#4ADE80":book.Persona=="Trickster"?"#FBCFE8":"#F4F4F5";
         if(eye!=eyeColor){eyeColor=eye;((System.Windows.Shapes.Path)Find<Canvas>("Eyes").Children[0]).Fill=Paint(eye);}
-        if(drawer.Visibility!=Visibility.Visible&&Math.Abs(win.Width-Math.Min(Folded(),SystemParameters.WorkArea.Width))>1)Place();
+        if(drawer.Visibility!=Visibility.Visible&&Math.Abs(shell.Width-Math.Min(Folded(),SystemParameters.WorkArea.Width))>1)Place();
         if(book.AutoScreen&&!opened&&!grabbing&&now>=frameDue){frameDue=now.AddSeconds(4);GrabFrame();}
         if(clock!=null){var power=System.Windows.Forms.SystemInformation.PowerStatus;bool battery=!power.BatteryChargeStatus.HasFlag(System.Windows.Forms.BatteryChargeStatus.NoSystemBattery);
             clock.Text=DateTime.Now.ToString("ddd d MMM  HH:mm",System.Globalization.CultureInfo.GetCultureInfo("th-TH"))+(battery?"  ·  "+(power.PowerLineStatus==System.Windows.Forms.PowerLineStatus.Online?"ชาร์จ ":"")+Math.Round(power.BatteryLifePercent*100)+"%":"");}

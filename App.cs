@@ -22,7 +22,7 @@ partial class Nocturne {
     Button mic; Book book; string tab="หน้าแรก",draft="",pending,currentHint=""; bool opened,thinking,loadingGoogle,recording,includeAgenda; string screen;
     SpeechRecognitionEngine listener; SpeechSynthesizer speaker;
     readonly List<KeyValuePair<string,string>> turns=new List<KeyValuePair<string,string>>();
-    int fold; ScaleTransform shellScale;
+    int fold,fade; ScaleTransform shellScale; Border shell;
     DateTime busySince,doneUntil,frameDue; string frame,eyeColor; bool grabbing; RotateTransform spin;
     // Seven labelled tabs in the dock; everything else lives in the Tools hub so the dock stays readable.
     static readonly string[] tabs={"หน้าแรก","คุย","ปฏิทิน","Planner","Journal","เครื่องมือ","ตั้งค่า"};
@@ -36,6 +36,8 @@ partial class Nocturne {
     [STAThread] public static int Main(string[] args) {
         if(args.Contains("--check")) {try { Check(); return 0;}catch(Exception ex){Console.Error.WriteLine(ex);return 1;}}
         bool first; using(var mutex=new System.Threading.Mutex(true,"Local\\NocturnePersonalHelper",out first)) {
+            // A fresh install starts the new copy before this one has exited; let it wait for the old instance.
+            if(!first&&args.Contains("--installed")){try{first=mutex.WaitOne(8000);}catch(System.Threading.AbandonedMutexException){first=true;}}
             if(!first) return 0;
             try { var app=new Application(); var n=new Nocturne(); n.Start(); app.Run(n.win); return 0;}
             catch(Exception ex){MessageBox.Show(ex.Message,"Nocturne");return 1;}
@@ -84,12 +86,12 @@ partial class Nocturne {
     }
     T Find<T>(string id) where T:class{return (T)win.FindName(id);}
     bool live; // false during --check so nothing writes the real notebook
-    void Start(){Init(Services.Load());live=true;win.Show();}
+    void Start(){Init(Services.Load());live=true;win.Show();win.Dispatcher.BeginInvoke(new Action(OfferInstall),System.Windows.Threading.DispatcherPriority.ApplicationIdle);}
     void Init(Book data) {
         book=data; win=Layout(); page=Find<StackPanel>("Page"); drawer=Find<StackPanel>("Drawer"); nav=Find<WrapPanel>("Nav");
         status=Find<TextBlock>("Status"); mode=Find<TextBlock>("Mode"); mic=Find<Button>("Mic"); clock=Find<TextBlock>("Clock");
         UpdateMode(); Find<Button>("Menu").Click+=(s,e)=>Expand(!opened);
-        var shell=Find<Border>("Shell");shellScale=new ScaleTransform();shell.RenderTransform=shellScale;shell.RenderTransformOrigin=new Point(0.5,0);
+        shell=Find<Border>("Shell");shellScale=new ScaleTransform();shell.RenderTransform=shellScale;shell.RenderTransformOrigin=new Point(0.5,0);
         mic.Click+=async(s,e)=>await Guard(Voice);SetupQuick();
         for(int i=0;i<tabs.Length;i++){
             string selected=tabs[i];var face=new StackPanel{Orientation=Orientation.Horizontal};face.Children.Add(Glyph(tabIcons[i],13));
@@ -110,8 +112,11 @@ partial class Nocturne {
     }
     // Wide and short so the open panel covers as little of the screen height as possible.
     static double OpenWidth(){return Math.Min(700,SystemParameters.WorkArea.Width-32);}
-    void Place(){var area=SystemParameters.WorkArea; bool open=drawer.Visibility==Visibility.Visible;win.Width=open?OpenWidth():Math.Min(Folded(),area.Width);win.Top=area.Top+(book.Floating?9:0);
-        Find<Border>("Shell").CornerRadius=book.Floating?new CornerRadius(20):new CornerRadius(0,0,20,20);
+    // The window keeps one width and position; only the shell inside changes size. Transparent pixels let clicks through,
+    // and nothing moves or resizes the window mid-animation, which is what made opening and status changes jump.
+    void Place(){var area=SystemParameters.WorkArea; bool open=drawer.Visibility==Visibility.Visible;
+        shell.Width=open?OpenWidth():Math.Min(Folded(),area.Width);win.Width=Math.Max(OpenWidth(),shell.Width);win.Top=area.Top+(book.Floating?9:0);
+        shell.CornerRadius=book.Floating?new CornerRadius(20):new CornerRadius(0,0,20,20);
         clock.Visibility=open?Visibility.Visible:Visibility.Collapsed;win.Left=area.Left+(area.Width-win.Width)/2;Find<ScrollViewer>("Scroller").MaxHeight=PageHeight();}
     static double PageHeight(){return Math.Max(140,Math.Min(220,SystemParameters.WorkArea.Height*.24));}
     string renderedTab;
@@ -131,18 +136,19 @@ partial class Nocturne {
         opened=open;int turn=++fold;bool animate=Motion()&&!snap;
         if(!open){
             if(drawer.Visibility!=Visibility.Visible||!animate){Fold();return;}
-            var fade=Ease(null,0,140);fade.Completed+=(s,e)=>{if(turn==fold)Fold();};
+            var fade=Ease(null,0,140);fade.Completed+=(s,e)=>{if(turn==fold)Fold();};shell.CacheMode=new BitmapCache{SnapsToDevicePixels=true};
             shellScale.BeginAnimation(ScaleTransform.ScaleYProperty,Ease(null,.94,140));drawer.BeginAnimation(UIElement.OpacityProperty,fade);return;
         }
         HideQuick();bool shown=drawer.Visibility==Visibility.Visible;drawer.Visibility=Visibility.Visible;Place();
         if(renderedTab!=tab)Show(tab);else if(input!=null && input.Text!=draft)input.Text=draft;
         if(!animate)return;
+        shell.CacheMode=new BitmapCache{SnapsToDevicePixels=true};var grow=Ease(shown?(double?)null:.92,1,240);grow.Completed+=(s,e)=>{if(turn==fold)shell.CacheMode=null;};
         shellScale.BeginAnimation(ScaleTransform.ScaleXProperty,Ease(shown?(double?)null:.95,1,240));
-        shellScale.BeginAnimation(ScaleTransform.ScaleYProperty,Ease(shown?(double?)null:.92,1,240));
+        shellScale.BeginAnimation(ScaleTransform.ScaleYProperty,grow);
         drawer.BeginAnimation(UIElement.OpacityProperty,Ease(shown?(double?)null:0,1,220));
     }
     void Fold(){
-        drawer.Visibility=Visibility.Collapsed;drawer.BeginAnimation(UIElement.OpacityProperty,null);
+        drawer.Visibility=Visibility.Collapsed;drawer.BeginAnimation(UIElement.OpacityProperty,null);shell.CacheMode=null;
         shellScale.BeginAnimation(ScaleTransform.ScaleXProperty,null);shellScale.BeginAnimation(ScaleTransform.ScaleYProperty,null);Place();
     }
     void Hint(string text){currentHint=text;status.Text=text;status.Visibility=text==""?Visibility.Collapsed:Visibility.Visible;}
@@ -185,7 +191,10 @@ partial class Nocturne {
         foreach(Button btn in nav.Children){bool on=(string)btn.Tag==name||((string)btn.Tag=="เครื่องมือ"&&tools.Contains(name));btn.Background=on?Paint("#26262B"):Brushes.Transparent;btn.Foreground=Paint(on?"#F4F4F5":"#A1A1AA");}
         if(name=="หน้าแรก")Home();else if(name=="คุย") Conversation();else if(name=="ระบบ")Machine();else if(name=="ปฏิทิน")Calendar();else if(name=="เครื่องมือ")Hub();else if(name=="ส่งไฟล์")DropPage();else if(name=="เวลา")Timers();else if(name=="สถิติ")ScreenTime();else if(name=="แปลงไฟล์")Converter();else if(name=="คลิป")Clips();else if(name=="แอป") Apps();else if(name=="ตั้งค่า") Settings();else Notebook(name);
         if(moved)Find<ScrollViewer>("Scroller").ScrollToTop();
-        if(moved&&Motion())page.BeginAnimation(UIElement.OpacityProperty,Ease(.35,1,140));
+        if(moved&&Motion()){
+            int turn=++fade;page.CacheMode=new BitmapCache{SnapsToDevicePixels=true};var reveal=Ease(0,1,160);
+            reveal.Completed+=(s,e)=>{if(turn==fade)page.CacheMode=null;};page.BeginAnimation(UIElement.OpacityProperty,reveal);
+        }
     }
     Border Bubble(string text,bool mine){
         var bubble=new Border{Child=new TextBlock{Text=text,FontSize=13,Foreground=Paint(mine?"#FFFFFF":"#E4E4E7"),TextWrapping=TextWrapping.Wrap},
@@ -472,7 +481,7 @@ partial class Nocturne {
     }
     const string RunKey=@"Software\Microsoft\Windows\CurrentVersion\Run";
     static bool StartsWithWindows(){using(var key=Registry.CurrentUser.OpenSubKey(RunKey))return key!=null && key.GetValue("Nocturne")!=null;}
-    static void StartWithWindows(bool on){using(var key=Registry.CurrentUser.CreateSubKey(RunKey)){if(on)key.SetValue("Nocturne","\""+Assembly.GetExecutingAssembly().Location+"\"");else key.DeleteValue("Nocturne",false);}}
+    static void StartWithWindows(bool on){using(var key=Registry.CurrentUser.CreateSubKey(RunKey)){if(on)key.SetValue("Nocturne","\""+(File.Exists(InstalledExe())?InstalledExe():Assembly.GetExecutingAssembly().Location)+"\"");else key.DeleteValue("Nocturne",false);}}
     void Settings(){
         Title("Control room","สมอง การมองจอ แถบลอย และเสียงของผู้ช่วย");
         int brain=page.Children.Count;Label("สมองของผู้ช่วย",14);
@@ -496,6 +505,8 @@ partial class Nocturne {
         Group(audio);
         int general=page.Children.Count;Label("ทั่วไป",14);
         Toggle("เปิดพร้อม Windows","เริ่ม Nocturne เองเมื่อเข้าสู่ระบบ",StartsWithWindows(),StartWithWindows);
+        Label(IsInstalled()?"ติดตั้งแล้วที่ "+InstallDir():"ยังรันจากไฟล์ที่ดาวน์โหลดมา",12,"#8B8B94");
+        Action(Row(),IsInstalled()?"สร้างไอคอนบนเดสก์ท็อปอีกครั้ง":"ติดตั้งและสร้างไอคอน",()=>{RunInstall();return Done();});
         Action(Row(),"ปิดโปรแกรม",()=>{win.Close();return Done();}).Background=Paint("#B42335");Group(general);
     }
     void GeminiSettings(){

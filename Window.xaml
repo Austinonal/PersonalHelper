@@ -30,7 +30,7 @@
    <ControlTemplate.Triggers><Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="ComboFrame" Property="BorderBrush" Value="#60A5FA"/></Trigger></ControlTemplate.Triggers>
   </ControlTemplate></Setter.Value></Setter></Style>
  </Window.Resources>
- <Border x:Name="Shell" Background="#000000" BorderBrush="#1F1F24" BorderThickness="1,0,1,1" CornerRadius="0,0,20,20" Padding="8,1,8,5">
+ <Border x:Name="Shell" HorizontalAlignment="Center" VerticalAlignment="Top" Background="#000000" BorderBrush="#1F1F24" BorderThickness="1,0,1,1" CornerRadius="0,0,20,20" Padding="8,1,8,5">
  <StackPanel>
   <Grid Height="30">
    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
