@@ -294,7 +294,7 @@ partial class Nocturne {
                 if(screen==null && book.AutoScreen && frame==null)await Look();
                 reply=await Services.Chat(book,role+SpeechRules,turns,content,screen??(book.AutoScreen?frame:null));if(String.IsNullOrWhiteSpace(reply))throw new Exception("โมเดลส่งคำตอบว่าง");
             }
-            turns.Add(new KeyValuePair<string,string>("user",q));turns.Add(new KeyValuePair<string,string>("assistant",reply));if(turns.Count>12)turns.RemoveRange(0,2);
+            turns.Add(new KeyValuePair<string,string>("user",q));turns.Add(new KeyValuePair<string,string>("assistant",reply));if(turns.Count>8)turns.RemoveRange(0,2);
             fileName=fileText=null;screen=null;includeAgenda=false;
         }catch{if(draft=="")draft=q;if(QuickOn()&&quickInput.Text=="")quickInput.Text=q;throw;}
         finally{thinking=false;pending=null;mic.IsEnabled=true;UpdateMode();Place();if(tab=="คุย")Show(tab);}
