@@ -75,19 +75,28 @@ public static class Services {
         if(image!=null) parts.Add(new {inline_data=new {mime_type="image/jpeg",data=image}});
         contents.Add(new {role="user",parts=parts});
         var reply=(IDictionary<string,object>)Json.DeserializeObject(await Gemini(book.Keys,"models/"+Uri.EscapeDataString(book.GeminiModel)+":generateContent",
-            Json.Serialize(new {system_instruction=new {parts=new[]{new {text=system}}},contents=contents})));
+            await GeminiWithConfig(book,Json.Serialize(new {system_instruction=new {parts=new[]{new {text=system}}},contents=contents,
+                generationConfig=new {maxOutputTokens=1024,thinkingConfig=new {thinkingBudget=0}}}),
+                Json.Serialize(new {system_instruction=new {parts=new[]{new {text=system}}},contents=contents}))));
         object found;
         if(!reply.TryGetValue("candidates",out found) || ((object[])found).Length==0) throw new Exception("Gemini ไม่ตอบคำถามนี้ · ลองเปลี่ยนคำถาม");
         var first=(IDictionary<string,object>)((object[])found)[0];
         if(!first.TryGetValue("content",out found) || !((IDictionary<string,object>)found).TryGetValue("parts",out found)) throw new Exception("Gemini หยุดตอบ ("+(first.ContainsKey("finishReason")?first["finishReason"]:"ไม่ทราบเหตุ")+")");
         return String.Concat(((object[])found).Cast<IDictionary<string,object>>().Where(x=>x.ContainsKey("text") && !x.ContainsKey("thought")).Select(x=>(string)x["text"])).Trim();
     }
+    // Thinking is off for short assistant replies (it multiplies output tokens); models that refuse that setting get the plain request instead.
+    static async Task<string> GeminiWithConfig(Book book,string lean,string plain) {
+        string path="models/"+Uri.EscapeDataString(book.GeminiModel)+":generateContent";
+        try {return await Gemini(book.Keys,path,lean);}
+        catch(Exception ex) {if(ex.Message.IndexOf("hinking",StringComparison.Ordinal)<0) throw;}
+        return await Gemini(book.Keys,path,plain);
+    }
     static int keyIndex;
     // Tries each key in turn, starting from the one that last worked; only quota and key errors move on to the next key.
     public static async Task<string> Gemini(IList<string> keys,string path,string body) {
         if(keys==null || keys.Count==0) throw new Exception("ใส่ Gemini API key ใน ตั้งค่า → สมองของผู้ช่วย ก่อน");
-        string last="";
-        for(int i=0;i<keys.Count;i++) {
+        string last="";int wait=0;bool noFreeQuota=false;
+        for(int i=0;i<keys.Count;i++) for(int attempt=0;;attempt++) {
             int index=(keyIndex+i)%keys.Count;
             using(var req=new HttpRequestMessage(body==null?HttpMethod.Get:HttpMethod.Post,"https://generativelanguage.googleapis.com/v1beta/"+path)) {
                 if(body!=null) req.Content=new StringContent(body,Encoding.UTF8,"application/json");
@@ -96,10 +105,17 @@ public static class Services {
                     string text=await res.Content.ReadAsStringAsync(); int code=(int)res.StatusCode;
                     if(res.IsSuccessStatusCode) {if(keys.Count>1) keyIndex=index; return text;}
                     try {last=(string)((dynamic)Json.DeserializeObject(text))["error"]["message"];} catch {last="HTTP "+code;}
+                    // Google overloaded: same key, wait a moment, at most twice.
+                    if(code>=500 && attempt<2) {await Task.Delay(1500*(attempt+1));continue;}
+                    if(code>=500) throw new Exception("เซิร์ฟเวอร์ Gemini ไม่ว่าง (HTTP "+code+") · ลองใหม่อีกสักครู่ หรือเปลี่ยนเป็นรุ่น flash-lite ในตั้งค่า");
+                    if(code==429){var delay=System.Text.RegularExpressions.Regex.Match(text,"\"retryDelay\"\\s*:\\s*\"(\\d+)");if(delay.Success)wait=Math.Max(wait,Int32.Parse(delay.Groups[1].Value));if(text.Contains("limit: 0"))noFreeQuota=true;}
                     if(code!=429 && code!=401 && code!=403 && !(code==400 && text.Contains("API_KEY"))) throw new Exception("Gemini: "+last);
+                    break; // quota or key problem: try the next key
                 }
             }
         }
+        if(noFreeQuota) throw new Exception("รุ่นนี้ไม่มีโควตาฟรีสำหรับคีย์นี้ · ไปที่ ตั้งค่า → โหลดรายชื่อโมเดล แล้วเลือกรุ่น flash หรือ flash-lite");
+        if(wait>0) throw new Exception("ส่งถี่เกินโควตาต่อนาทีของ Gemini · รอประมาณ "+wait+" วินาทีแล้วถามใหม่"+(keys.Count>1?"":" หรือเพิ่มคีย์สำรองในตั้งค่า"));
         throw new Exception((keys.Count>1?"Gemini API key ทั้ง "+keys.Count+" ตัว":"Gemini API key นี้")+"ใช้ไม่ได้หรือโควตาหมด · "+last);
     }
     public static async Task<string[]> GeminiModels(IList<string> keys) {

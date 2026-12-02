@@ -31,7 +31,7 @@ static class Capture {
         var rect=System.Windows.Forms.Screen.FromPoint(System.Windows.Forms.Cursor.Position).Bounds;
         using(var image=new Bitmap(rect.Width,rect.Height)){
             using(var g=Graphics.FromImage(image))g.CopyFromScreen(rect.Location,Point.Empty,rect.Size);
-            double scale=Math.Min(1,1600.0/Math.Max(rect.Width,rect.Height));
+            double scale=Math.Min(1,1280.0/Math.Max(rect.Width,rect.Height)); // 1280 px keeps screen text legible at about a third of the image tokens of 1600
             using(var small=new Bitmap(image,Math.Max(1,(int)(rect.Width*scale)),Math.Max(1,(int)(rect.Height*scale))))
             using(var ms=new MemoryStream()){small.Save(ms,ImageFormat.Jpeg);return Convert.ToBase64String(ms.ToArray());}
         }
